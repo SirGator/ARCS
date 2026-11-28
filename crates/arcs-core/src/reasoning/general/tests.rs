@@ -106,3 +106,66 @@ fn revoked_grant_prevents_inflight_response_from_becoming_a_candidate() {
             .all(|event| !event.artifact.artifact_type.ends_with("_candidate"))
     );
 }
+
+#[test]
+fn the_result_reports_the_measured_consumption_of_the_call() {
+    // Der Grant muss die gemeldeten Werte begrenzen, sonst weist der Core die
+    // Antwort als Verstoß zurueck.
+    let mut f = Fixture::with_grant(Fixture::grant_with_usage_limits());
+    let mut request = Fixture::request();
+    request.budget.max_iterations = Some(10);
+    request.budget.max_output_tokens = Some(100);
+    let prepared = match f.prepare_with(request) {
+        ReasoningPreparation::Dispatch(prepared) => *prepared,
+        _ => panic!("expected dispatch"),
+    };
+    let mut response = f.peer.propose_v2(prepared.invocation()).unwrap();
+    response.trace.output_tokens = Some(42);
+    response.trace.iterations = Some(3);
+    let result = f.service().finish(prepared, Ok(response)).unwrap();
+
+    assert_eq!(result.usage.output_tokens, Some(42));
+    assert_eq!(result.usage.iterations, Some(3));
+    assert!(
+        result.usage.latency_ms.is_some(),
+        "the host measures the runtime of the call"
+    );
+    assert!(
+        result.usage.dispatched,
+        "the core triggered the call for this result"
+    );
+}
+
+#[test]
+fn a_replayed_result_reports_no_further_dispatch() {
+    let mut f = Fixture::new();
+    let prepared = f.dispatch();
+    let response = f.peer.propose_v2(prepared.invocation()).unwrap();
+    let result = f.service().finish(prepared, Ok(response)).unwrap();
+    assert!(result.usage.dispatched);
+
+    // Die gespeicherte Antwort wird ohne neuen Aufruf wiedergegeben. Sie
+    // bindet keine Ressourcen erneut.
+    match f.prepare() {
+        ReasoningPreparation::Complete(replay) => {
+            assert_eq!(replay.result_version_id, result.result_version_id);
+            assert!(
+                !replay.usage.dispatched,
+                "a replay must not claim a fresh dispatch"
+            );
+            assert_eq!(replay.usage.latency_ms, None);
+        }
+        _ => panic!("cached result must not dispatch"),
+    }
+}
+
+#[test]
+fn an_unreported_consumption_stays_unreported() {
+    let mut f = Fixture::new();
+    let prepared = f.dispatch();
+    let response = f.peer.propose_v2(prepared.invocation()).unwrap();
+    let result = f.service().finish(prepared, Ok(response)).unwrap();
+
+    assert_eq!(result.usage.output_tokens, None);
+    assert_eq!(result.usage.iterations, None);
+}

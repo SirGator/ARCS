@@ -27,6 +27,7 @@ const BUNDLED_SCHEMAS: &[&str] = &[
     include_str!("../../../schemas/v1/autonomy-policy.schema.json"),
     include_str!("../../../schemas/v1/autonomy-decision.schema.json"),
     include_str!("../../../schemas/v1/autonomy-budget.schema.json"),
+    include_str!("../../../schemas/v1/resource-usage.schema.json"),
     include_str!("../../../schemas/v1/formal-definition.schema.json"),
     include_str!("../../../schemas/v1/formal-assumption.schema.json"),
     include_str!("../../../schemas/v1/formal-model.schema.json"),

@@ -1,0 +1,35 @@
+{
+  "$id": "arcs.resource_usage.v1",
+  "type": "object",
+  "title": "ARCS Resource Usage",
+  "description": "Kumulierter Ressourcenverbrauch eines Geltungsbereichs.",
+  "required": [
+    "scope",
+    "context_tokens",
+    "model_calls",
+    "wall_clock_ms",
+    "operations",
+    "cost_micros",
+    "samples"
+  ],
+  "properties": {
+    "scope": {
+      "type": "object",
+      "required": ["kind", "id"],
+      "properties": {
+        "kind": { "type": "string", "enum": ["task", "service"] },
+        "id": { "type": "string", "minLength": 1 }
+      },
+      "additionalProperties": false
+    },
+    "context_tokens": { "type": "integer", "minimum": 0 },
+    "model_calls": { "type": "integer", "minimum": 0 },
+    "wall_clock_ms": { "type": "integer", "minimum": 0 },
+    "operations": { "type": "integer", "minimum": 0 },
+    "cost_micros": { "type": "integer", "minimum": 0 },
+    "peak_ram_bytes": { "type": "integer", "minimum": 0 },
+    "peak_vram_bytes": { "type": "integer", "minimum": 0 },
+    "samples": { "type": "integer", "minimum": 0 }
+  },
+  "additionalProperties": false
+}

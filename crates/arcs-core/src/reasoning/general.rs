@@ -59,12 +59,35 @@ pub trait GeneralReasoningAdapter: Send + Sync {
     ) -> Result<ReasoningResponseV2, AdapterCallError>;
 }
 
+/// Verbrauch eines einzelnen Modellaufrufs.
+///
+/// Der Core erfindet keine Werte: Die Token und Iterationen meldet der
+/// Adapter, die Laufzeit misst der Host. Fehlende Angaben bleiben `None`,
+/// damit ein Bericht eine Luecke als Luecke zeigt.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, serde::Serialize)]
+pub struct ReportedUsage {
+    /// Vom Adapter gemeldete Ausgabetoken.
+    pub output_tokens: Option<u64>,
+    /// Vom Adapter gemeldete Iterationen.
+    pub iterations: Option<u64>,
+    /// Vom Host gemessene Laufzeit des Aufrufs.
+    pub latency_ms: Option<u64>,
+    /// Ob der Core für dieses Ergebnis einen Aufruf ausgelöst hat.
+    ///
+    /// Eine gespeicherte Antwort, die ohne neuen Aufruf wiedergegeben wird,
+    /// verbraucht keine Ressourcen erneut. Nur ein ausgelöster Aufruf darf
+    /// einmal gezählt werden.
+    pub dispatched: bool,
+}
+
 #[derive(Debug, serde::Serialize)]
 pub struct ReasoningResult {
     pub status: ReasoningStatus,
     pub request_version_id: VersionId,
     pub result_version_id: VersionId,
     pub candidates: Vec<Artifact>,
+    /// Gemeldeter Verbrauch des Aufrufs.
+    pub usage: ReportedUsage,
 }
 
 /// Vorbereiteter Auftrag ohne Store-Zugriff für den externen Worker.
@@ -447,6 +470,7 @@ impl GeneralReasoningService<'_> {
             grant,
             prepared_at,
         } = prepared;
+        let dispatched = prepared_at.is_some();
         let latency =
             prepared_at.map(|start| start.elapsed().as_millis().min(u64::MAX as u128) as u64);
         let invocations = InvocationService::new(self.store, self.schemas, self.clock);
@@ -653,6 +677,12 @@ impl GeneralReasoningService<'_> {
             request_version_id: prepared.input_version,
             result_version_id: result.version_id,
             candidates,
+            usage: ReportedUsage {
+                output_tokens: response.trace.output_tokens.map(|value| value as u64),
+                iterations: response.trace.iterations,
+                latency_ms: latency,
+                dispatched,
+            },
         })
     }
 

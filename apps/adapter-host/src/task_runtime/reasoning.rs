@@ -180,21 +180,44 @@ impl TaskRuntime {
             host.poll_reason_with_data(request, inputs, self.config.max_concurrent_reasoning)
         };
         match result {
-            Err(error) if recovery.is_some() && !is_core_failure(&error) => {
-                let definition = recovery.as_ref().unwrap();
-                match host
-                    .prepare_reasoning_recovery(definition, self.recovery_now(now_unix_ms)?)?
+            Ok(Some(result)) => {
+                // Der abgeschlossene Aufruf bindet Ressourcen. Eine gespeicherte
+                // Antwort, die ohne neuen Aufruf wiedergegeben wird, bindet
+                // keine erneut und wird deshalb nicht erneut gezählt.
+                if result.usage.dispatched {
+                    self.record_reasoning_usage(host, sequence, result.usage)?;
+                }
+                Ok(Some(result))
+            }
+            Ok(None) => Ok(None),
+            Err(error) => {
+                // Ein Aufruf ohne Ergebnis hat dennoch Ressourcen gebunden.
+                // Ein Fehler des Core hat dagegen keinen Aufruf ausgelöst, und
+                // ein bereits aufgezeichneter Fehler wird ohne neuen Aufruf
+                // wiedergegeben.
+                if !is_core_failure(&error)
+                    && !matches!(
+                        error,
+                        HostError::Reasoning(arcs::reasoning::ReasoningError::RecordedFailure(_))
+                    )
                 {
-                    arcs::reasoning::recovery::RecoveryPreparation::Ready(next)
-                        if Some(next.index) != recovery_index =>
+                    self.record_failed_reasoning(host, sequence)?;
+                }
+                match recovery.as_ref() {
+                    Some(definition) if !is_core_failure(&error) => match host
+                        .prepare_reasoning_recovery(definition, self.recovery_now(now_unix_ms)?)?
                     {
-                        Ok(None)
-                    }
-                    arcs::reasoning::recovery::RecoveryPreparation::Waiting { .. } => Ok(None),
+                        arcs::reasoning::recovery::RecoveryPreparation::Ready(next)
+                            if Some(next.index) != recovery_index =>
+                        {
+                            Ok(None)
+                        }
+                        arcs::reasoning::recovery::RecoveryPreparation::Waiting { .. } => Ok(None),
+                        _ => Err(error),
+                    },
                     _ => Err(error),
                 }
             }
-            other => other,
         }
     }
 }

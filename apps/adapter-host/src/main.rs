@@ -366,6 +366,7 @@ fn run() -> Result<(), String> {
         let selections = runtime
             .reasoner_selections(&host)
             .map_err(|e| e.to_string())?;
+        let resource_usages = runtime.resource_usages(&host).map_err(|e| e.to_string())?;
         let recoveries = runtime
             .reasoning_recoveries(&host)
             .map_err(|e| e.to_string())?;
@@ -410,6 +411,10 @@ fn run() -> Result<(), String> {
             if !reconnects.is_empty() {
                 value["adapter_reconnections"] =
                     serde_json::to_value(reconnects).expect("reconnect report serialization");
+            }
+            if !resource_usages.is_empty() {
+                value["resource_usages"] = serde_json::to_value(&resource_usages)
+                    .expect("resource usage report serialization");
             }
             if !recoveries.is_empty() {
                 value["reasoning_recoveries"] =

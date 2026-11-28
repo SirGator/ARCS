@@ -4,6 +4,7 @@ pub mod effects;
 pub mod invocation;
 pub mod ownership;
 pub mod reservations;
+pub mod resources;
 pub mod work_context;
 
 pub use crate::reasoning::routing;
@@ -15,5 +16,9 @@ pub use effects::{
 };
 pub use invocation::*;
 pub use ownership::{LeaseState, OwnershipError, OwnershipService, TaskLease};
+pub use resources::{
+    BudgetDimension, BudgetRemaining, BudgetVerdict, ResourceError, ResourceMeter, ResourceSample,
+    ResourceScope, ResourceScopeKind, ResourceUsage,
+};
 pub use routing::*;
 pub use work_context::*;

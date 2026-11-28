@@ -85,6 +85,10 @@ impl Fixture {
     pub(crate) fn grant() -> AdapterGrant {
         serde_json::from_value(json!({"adapter_id":"peer","producer_class":"model","enabled_capabilities":["propose"],"granted_permissions":[],"assigned_trust":"medium","ingress_source_kind":null,"max_payload_bytes":4096,"max_external_reference_bytes":256,"reasoning_limits":null,"reasoning_limits_v2":{"methods":["learned"],"resources":{"max_context_items":4,"max_context_bytes":16384,"max_output_bytes":4096,"max_candidates":4,"max_runtime_ms":1000,"max_iterations":null,"max_output_tokens":null}}})).unwrap()
     }
+    /// Grant, der zudem Iterationen und Ausgabetoken begrenzt.
+    pub(crate) fn grant_with_usage_limits() -> AdapterGrant {
+        serde_json::from_value(json!({"adapter_id":"peer","producer_class":"model","enabled_capabilities":["propose"],"granted_permissions":[],"assigned_trust":"medium","ingress_source_kind":null,"max_payload_bytes":4096,"max_external_reference_bytes":256,"reasoning_limits":null,"reasoning_limits_v2":{"methods":["learned"],"resources":{"max_context_items":4,"max_context_bytes":16384,"max_output_bytes":4096,"max_candidates":4,"max_runtime_ms":1000,"max_iterations":10,"max_output_tokens":100}}})).unwrap()
+    }
     pub(crate) fn service(&mut self) -> GeneralReasoningService<'_> {
         GeneralReasoningService {
             registry: &self.registry,
@@ -127,6 +131,18 @@ impl Fixture {
             clock: &SystemClock,
         }
         .prepare(&self.peer, Self::request(), &[])
+        .unwrap()
+    }
+    /// Bereitet einen Auftrag mit abweichendem Budget vor.
+    pub(crate) fn prepare_with(&mut self, request: ReasoningRequestV2) -> ReasoningPreparation {
+        GeneralReasoningService {
+            registry: &self.registry,
+            schemas: &self.schemas,
+            store: &self.store,
+            ids: &mut self.ids,
+            clock: &SystemClock,
+        }
+        .prepare(&self.peer, request, &[])
         .unwrap()
     }
     pub(crate) fn dispatch(&mut self) -> PreparedReasoning {

@@ -714,6 +714,24 @@ festzulegen; die nachstehenden Slices sind Empfehlungen, keine Zusicherung.
 > unautorisierte Wirkung sind nachgewiesen. Nachweis:
 > [Zwischenbericht 28.11.2026](ZWISCHENBERICHT_2026-11-28_AUTONOMIE.md).
 >
+> **Umsetzungsstand CTX-07 (28. November 2026):** Die Verbrauchsmessung
+> existiert jetzt im Core. Ein Geltungsbereich unterscheidet `Task` und
+> `Service`; eine gemeldete Probe beschreibt nur den Zuwachs, der kumulative
+> Stand ist ein versioniertes Core-Artefakt (`arcs.resource_usage.v1`) mit
+> Historie. Die Budgetprüfung verwendet das bestehende `WorkBudget` des
+> Arbeitskontexts, nicht ein zweites Limitkonzept; eine Grenze von null bleibt
+> unbegrenzt. Der Core erfindet keine Messwerte: Token und Iterationen stammen
+> aus der Adapter-Trace, die Laufzeit aus der Messung des Hosts, RAM und VRAM
+> sind als Felder vorbereitet und noch von keinem Adapter gemeldet. Die
+> Meldung ist additiv und wird optimistisch verglichen, sodass parallele
+> Tätigkeiten weder einen Zähler verlieren noch doppelt zählen. Der Adapterhost
+> meldet nach jedem abgeschlossenen Modellaufruf je Tätigkeit und für den
+> gemeinsam genutzten Dienst; ein Bericht ohne Nutzdaten macht den Stand
+> sichtbar. Nicht belegt sind Durchsatz, Wiederaufnahmekosten, der Vergleich
+> mit getrennten Vollinstanzen sowie ein kumulatives Task-Budget, das eine
+> Handlung stoppen könnte. `TEST-12` ist damit nicht abgenommen. Nachweis:
+> [Zwischenbericht 28.11.2026](ZWISCHENBERICHT_2026-11-28_RESSOURCENMESSUNG.md).
+>
 > **Umsetzungsstand TEST-08 (28. November 2026):** Der erste Teil des Tests
 > ist nachgewiesen: Markierte Werte erreichen weder das Artefaktnetz noch
 > einen externen Adapter, und ein Auftrag ohne passende Freigabe wird nicht

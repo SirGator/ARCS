@@ -16,6 +16,7 @@ pub mod queue;
 pub mod reasoner_selection;
 mod reasoning;
 pub mod recovery;
+pub mod resources;
 mod routes;
 pub mod scheduler;
 pub mod suspension;
@@ -26,6 +27,7 @@ pub use config::{ReasoningRoute, RuntimeConfig};
 pub(crate) use control::ControlReleaseIntent;
 pub use control::ResourceEvidenceReview;
 pub use journal::dispatch::{DispatchClassReport, DispatchReport};
+pub use resources::ResourceReport;
 pub use work_context::{OperationReport, WorkContextReport};
 
 use std::time::{Duration, Instant};

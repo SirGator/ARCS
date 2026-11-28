@@ -76,6 +76,27 @@
 > `TEST-11`. Nachweis:
 > [Zwischenbericht 28.11.2026](ZWISCHENBERICHT_2026-11-28_AUTONOMIE.md).
 >
+> Zehnter Slice der Erweiterung: Verbrauchsmessung nach CTX-07. Der Core
+> kannte bisher keine Ressourcenmessung; das `WorkBudget` des
+> Arbeitskontexts nannte Grenzen, die nirgends geprüft und nirgends
+> fortgeschrieben wurden. Jetzt existiert ein eigener Messdienst im Core:
+> Geltungsbereich (`Task` oder `Service`), gemeldete Zuwächse als Probe und ein
+> kumulativer, versionierter Stand als Core-Artefakt (`arcs.resource_usage.v1`).
+> Die Budgetprüfung verwendet das bestehende `WorkBudget`; ein zweites
+> Limitkonzept gibt es nicht, und eine Grenze von null bleibt unbegrenzt. Der
+> Core misst nicht selbst, sondern nimmt gemeldete Werte auf: Token und
+> Iterationen stammen aus der Adapter-Trace, die Laufzeit aus der Messung des
+> Hosts, RAM und VRAM sind als Felder vorbereitet. Die Meldung ist additiv und
+> wird optimistisch verglichen, sodass parallele Tätigkeiten weder einen
+> Zähler verlieren noch doppelt zählen. Der Adapterhost meldet nach jedem
+> abgeschlossenen Modellaufruf je Tätigkeit und für den gemeinsam genutzten
+> Dienst; ein Bericht ohne Nutzdaten macht den Stand sichtbar. `CTX-07` ist
+> damit in der Grundlage umgesetzt; offen bleiben Durchsatz,
+> Wiederaufnahmekosten, der Vergleich mit getrennten Vollinstanzen, ein
+> kumulatives Task-Budget und die vollständige Abnahme von `TEST-12`.
+> Nachweis:
+> [Zwischenbericht 28.11.2026](ZWISCHENBERICHT_2026-11-28_RESSOURCENMESSUNG.md).
+>
 > Achter Slice der Erweiterung: Abstraktion, symbolisches Reasoning und
 > lokale Rekonstruktion. Der Core zerlegt einen vertraulichen Sachverhalt
 > lokal in Variablen, prüft die Abstraktion auf verbliebene Offenlegung und

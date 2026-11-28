@@ -116,6 +116,7 @@ impl SqliteArtifactStore {
         connection.execute_batch(
             "
             PRAGMA foreign_keys = ON;
+            PRAGMA busy_timeout = 5000;
             CREATE TABLE IF NOT EXISTS artifact_versions (
                 sequence       INTEGER PRIMARY KEY AUTOINCREMENT,
                 version_id     TEXT NOT NULL UNIQUE,

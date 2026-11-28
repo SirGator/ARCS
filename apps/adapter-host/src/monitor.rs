@@ -192,6 +192,13 @@ fn snapshot(
         .transpose()
         .map_err(fail)?
         .unwrap_or_default();
+    // Der Verbrauch je Taetigkeit und fuer den gemeinsam genutzten Dienst macht
+    // sichtbar, dass Parallelitaet nicht kostenlos ist.
+    let resource_usages = runtime
+        .map(|runtime| runtime.resource_usages(host))
+        .transpose()
+        .map_err(fail)?
+        .unwrap_or_default();
     let runtime = runtime
         .map(|runtime| runtime.report(ticks))
         .transpose()
@@ -224,6 +231,6 @@ fn snapshot(
         writer,
         json!({"event":"snapshot","ticks":ticks,"uptime_ms":started.elapsed().as_millis(),
         "stored_artifacts":report.stored_artifacts,"world_revision":report.world_revision,
-        "adapters":adapters,"runtime":runtime,"recent_artifacts":recent,"resource_pools":report.resource_pools,"request_workers":report.request_workers,"transform_workers":report.transform_workers,"execution_workers":host.execution_workers(),"output_workers":host.output_worker_ids(),"ingress_dialogs":host.ingress_status(),"controller_closures":host.controller_closures(),"resource_reservations":reservations,"resource_release_reviews":resource_release_reviews,"reasoner_selections":selections,"reasoning_recoveries":recoveries,"work_contexts":work_contexts,"adapter_reconnections":reconnects}),
+        "adapters":adapters,"runtime":runtime,"recent_artifacts":recent,"resource_pools":report.resource_pools,"request_workers":report.request_workers,"transform_workers":report.transform_workers,"execution_workers":host.execution_workers(),"output_workers":host.output_worker_ids(),"ingress_dialogs":host.ingress_status(),"controller_closures":host.controller_closures(),"resource_reservations":reservations,"resource_release_reviews":resource_release_reviews,"reasoner_selections":selections,"reasoning_recoveries":recoveries,"work_contexts":work_contexts,"resource_usages":resource_usages,"adapter_reconnections":reconnects}),
     )
 }
