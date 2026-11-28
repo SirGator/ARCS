@@ -714,6 +714,23 @@ festzulegen; die nachstehenden Slices sind Empfehlungen, keine Zusicherung.
 > unautorisierte Wirkung sind nachgewiesen. Nachweis:
 > [Zwischenbericht 28.11.2026](ZWISCHENBERICHT_2026-11-28_AUTONOMIE.md).
 >
+> **Umsetzungsstand BIZ-04 (28. November 2026):** Der Core kann jetzt
+> betriebliche Stufenfolgen beschreiben und ihren belegten Fortschritt
+> festhalten. Eine Prozessvorlage (`arcs.process_template.v1`) nennt die
+> Stufen und ihre Bedingungen, eine Ausführung (`arcs.process_run.v1`) bleibt
+> an die Version ihrer Vorlage gebunden. Die Bedingungen sind überprüfbar
+> und artefaktbasiert: unabhängige Prüfung, menschliche Entscheidung oder ein
+> in der Vorlage benannter Vertrag (etwa ein formaler Nachweis). Die
+> Unabhängigkeitsprüfung sperrt jede Instanz, die eine frühere Stufe
+> ausgeführt oder belegt hat; damit genügt ein bestandener Modellvorschlag
+> nicht zur Freigabe einer späteren Stufe. Ein Lauf beginnt nur bei einem
+> planungsreifen Fall, und die Budgetgrenze stammt aus dem bestehenden
+> Budgetkonzept der kontrollierten Autonomie, sodass kein zweites
+> Limitkonzept entsteht. Nicht umgesetzt ist die Verdrahtung mit der
+> Aufgabenruntime: Ein eingehendes Ereignis erzeugt noch keinen Fall und
+> keinen Lauf. `TEST-11` ist damit nicht abgenommen. Nachweis:
+> [Zwischenbericht 28.11.2026](ZWISCHENBERICHT_2026-11-28_PROZESSKETTE.md).
+>
 > **Umsetzungsstand BIZ-01 und BIZ-02 (28. November 2026):** Der Core
 > kannte weder Organisationsstruktur als Daten noch eine epistemische
 > Trennung von Anforderungen. Beides existiert jetzt im Kernmodul

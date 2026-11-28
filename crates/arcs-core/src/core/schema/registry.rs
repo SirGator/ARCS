@@ -30,6 +30,8 @@ const BUNDLED_SCHEMAS: &[&str] = &[
     include_str!("../../../schemas/v1/resource-usage.schema.json"),
     include_str!("../../../schemas/v1/organisation-element.schema.json"),
     include_str!("../../../schemas/v1/business-case.schema.json"),
+    include_str!("../../../schemas/v1/process-template.schema.json"),
+    include_str!("../../../schemas/v1/process-run.schema.json"),
     include_str!("../../../schemas/v1/formal-definition.schema.json"),
     include_str!("../../../schemas/v1/formal-assumption.schema.json"),
     include_str!("../../../schemas/v1/formal-model.schema.json"),

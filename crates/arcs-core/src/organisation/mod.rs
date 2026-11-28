@@ -20,6 +20,9 @@ mod contracts;
 mod records;
 mod service;
 
+/// Betriebliche Prozesskette über Artefakte.
+pub mod process;
+
 #[cfg(test)]
 mod tests;
 

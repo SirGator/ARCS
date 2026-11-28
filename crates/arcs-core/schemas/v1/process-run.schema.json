@@ -1,0 +1,59 @@
+{
+  "$id": "arcs.process_run.v1",
+  "type": "object",
+  "title": "ARCS Process Run",
+  "description": "Der belegte Fortschritt einer betrieblichen Prozesskette.",
+  "required": [
+    "run_id",
+    "template_id",
+    "template_version",
+    "template_version_id",
+    "case_id",
+    "state",
+    "current_step",
+    "spent_micros"
+  ],
+  "properties": {
+    "run_id": { "type": "string", "minLength": 1 },
+    "template_id": { "type": "string", "minLength": 1 },
+    "template_version": { "type": "integer", "minimum": 1 },
+    "template_version_id": { "type": "string", "minLength": 1 },
+    "case_id": { "type": "string", "minLength": 1 },
+    "state": {
+      "type": "string",
+      "enum": ["running", "completed", "failed"]
+    },
+    "current_step": { "type": "integer", "minimum": 0 },
+    "completed": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["step_id", "performed_by", "cost_micros"],
+        "properties": {
+          "step_id": { "type": "string", "minLength": 1 },
+          "evidence": {
+            "type": "array",
+            "items": { "type": "string", "minLength": 1 }
+          },
+          "performed_by": {
+            "type": "object",
+            "required": ["actor_type", "id"],
+            "properties": {
+              "actor_type": {
+                "type": "string",
+                "enum": ["human", "system", "adapter", "model", "executor"]
+              },
+              "id": { "type": "string", "minLength": 1 }
+            },
+            "additionalProperties": false
+          },
+          "cost_micros": { "type": "integer", "minimum": 0 }
+        },
+        "additionalProperties": false
+      }
+    },
+    "spent_micros": { "type": "integer", "minimum": 0 },
+    "budget_id": { "type": "string", "minLength": 1 }
+  },
+  "additionalProperties": false
+}

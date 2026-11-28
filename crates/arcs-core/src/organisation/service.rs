@@ -448,7 +448,7 @@ impl<'a> CaseService<'a> {
 }
 
 /// Wertet das Register eines Falls aus.
-fn assess_case(current: &BusinessCase) -> CaseAssessment {
+pub(super) fn assess_case(current: &BusinessCase) -> CaseAssessment {
     let mut confirmed = Vec::new();
     let mut assumptions = Vec::new();
     let mut hypotheses = Vec::new();

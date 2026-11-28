@@ -76,6 +76,23 @@
 > `TEST-11`. Nachweis:
 > [Zwischenbericht 28.11.2026](ZWISCHENBERICHT_2026-11-28_AUTONOMIE.md).
 >
+> Zwölfter Slice der Erweiterung: betriebliche Prozesskette nach BIZ-04. Der
+> Core konnte Stufenfolgen nicht beschreiben und nicht prüfen, ob eine
+> Stufe ihre Bedingung erfüllt. Jetzt gibt es eine Prozessvorlage
+> (`arcs.process_template.v1`) und eine belegte Ausführung
+> (`arcs.process_run.v1`), die an die Version ihrer Vorlage gebunden bleibt.
+> Die Bedingung einer Stufe ist überprüfbar und artefaktbasiert: offene
+> Stufe, unabhängige Prüfung, menschliche Entscheidung oder ein benannter
+> Vertrag (etwa ein formaler Nachweis). Die Unabhängigkeitsprüfung sperrt
+> jede Instanz, die eine frühere Stufe ausgeführt oder belegt hat; ein
+> bestandener Modellvorschlag allein genügt damit nicht. Die Kette hängt an
+> zwei vorhandenen Verträgen: Ein Lauf beginnt nur bei einem planungsreifen
+> Fall, und die Budgetgrenze stammt aus dem Budgetkonzept der kontrollierten
+> Autonomie, sodass keine zweite Grenze entsteht. Offen bleibt die
+> Verdrahtung mit der Aufgabenruntime und die vollständige Abnahme von
+> `TEST-11`. Nachweis:
+> [Zwischenbericht 28.11.2026](ZWISCHENBERICHT_2026-11-28_PROZESSKETTE.md).
+>
 > Elfter Slice der Erweiterung: Organisationsmodell und epistemisches
 > Register nach BIZ-01 und BIZ-02. Der Core konnte Rollen, Ziele, Regeln,
 > Budgets, Fristen, Stakeholder, Risiken und Entscheidungsverantwortung
