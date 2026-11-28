@@ -21,6 +21,7 @@ pub mod recovery;
 pub mod resources;
 mod routes;
 pub mod scheduler;
+pub mod status;
 pub mod suspension;
 pub mod task_output;
 pub mod work_context;

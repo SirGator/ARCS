@@ -8,6 +8,7 @@ use crate::task_runtime::formal::{FormalEvidenceRequirement, FormalObligationReq
 use crate::task_runtime::output::{OutputCommand, OutputDelivery};
 use crate::task_runtime::queue::{TaskQueuePage, TaskQueueQuery};
 use crate::task_runtime::scheduler::{SeriesControlCommand, SeriesControlReceipt};
+use crate::task_runtime::status::{StatusCommand, StatusReport};
 use crate::task_runtime::suspension::{TaskControlCommand, TaskControlReceipt};
 use crate::task_runtime::task_output::{TaskOutputCommand, TaskOutputResponse};
 use crate::task_runtime::{ControlReleaseIntent, ResourceEvidenceReview, goal::GoalReview};
@@ -132,6 +133,7 @@ pub enum OperatorCommand {
     Formal(FormalCommand),
     Effect(EffectCommand),
     Secret(SecretCommand),
+    Status(StatusCommand),
 }
 
 #[derive(Serialize)]
@@ -151,6 +153,7 @@ pub enum CommandReceipt {
     Formal(FormalReceipt),
     Effect(EffectReceipt),
     Secret(SecretReceipt),
+    Status(StatusReport),
 }
 
 /// Der Nachweis über eine Geheimnisfreigabe.
@@ -236,6 +239,9 @@ impl OperatorCommand {
                 .map(|receipt| Some(CommandReceipt::Formal(receipt))),
             Self::Effect(command) => command.apply(runtime, host),
             Self::Secret(command) => command.apply(host),
+            Self::Status(command) => command
+                .apply(host)
+                .map(|report| Some(CommandReceipt::Status(report))),
         }
     }
 }

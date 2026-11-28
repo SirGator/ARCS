@@ -18,7 +18,7 @@ mod records;
 mod tests;
 
 use crate::core::security::Classification;
-use crate::core::{Clock, SchemaRegistry, VersionId};
+use crate::core::{Artifact, Clock, SchemaRegistry, VersionId};
 use crate::store::{SqliteArtifactStore, StoreError};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
@@ -184,6 +184,36 @@ pub struct AuthorityScope {
     pub capabilities: Vec<String>,
     pub permissions: Vec<String>,
 }
+
+impl AuthorityScope {
+    /// Prüft, ob dieser Scope den anderen Scope umfasst.
+    ///
+    /// Ein Blick auf fremde Arbeit ist eine Ausnahme, kein Default. Sie
+    /// entsteht aus einer ausdrücklich erteilten Berechtigung, nicht aus dem
+    /// bloßen Wort „Assistent". Zwei Wege erlauben den Blick: dieselbe Rolle
+    /// mit mindestens denselben Fähigkeiten, oder eine ausdrückliche
+    /// Sammelberechtigung.
+    pub fn covers(&self, other: &AuthorityScope) -> bool {
+        if self
+            .permissions
+            .iter()
+            .any(|entry| entry == PERMISSION_READ_ALL)
+        {
+            return true;
+        }
+        self.role_id == other.role_id
+            && other
+                .capabilities
+                .iter()
+                .all(|capability| self.capabilities.contains(capability))
+    }
+}
+
+/// Berechtigung, jeden Arbeitsstand im Geltungsbereich zu sehen.
+///
+/// Die Berechtigung ist eine Angabe des Betreibers. Sie wird nicht aus einer
+/// Rolle abgeleitet und nicht im Core fest verdrahtet.
+pub const PERMISSION_READ_ALL: &str = "status.read.all";
 
 /// Zulässige Memory-Sicht einer Tätigkeit.
 ///
@@ -413,6 +443,15 @@ impl<'a> WorkContextService<'a> {
             return Ok(None);
         };
         Ok(Some(records::parse(&artifact)?))
+    }
+
+    /// Liest einen Arbeitskontext aus einem gespeicherten Artefakt.
+    ///
+    /// Die Prüfung entspricht derjenigen des eigenen Dienstes: Schema,
+    /// Erzeuger, Identität und Subject müssen zusammenpassen. Damit kann ein
+    /// fremdes Artefakt keinen Arbeitsstand vortäuschen.
+    pub fn parse_current(&self, artifact: &Artifact) -> Result<WorkContext, WorkContextError> {
+        records::parse(artifact)
     }
 
     /// Liest die vollständige Historie eines Arbeitskontexts.

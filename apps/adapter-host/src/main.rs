@@ -10,12 +10,13 @@ use arcs_host::operator_command::{
 };
 use arcs_host::task_runtime::output::OutputCommand;
 use arcs_host::task_runtime::scheduler::SeriesControlCommand;
+use arcs_host::task_runtime::status::StatusCommand;
 use arcs_host::task_runtime::suspension::TaskControlCommand;
 use arcs_host::task_runtime::task_output::TaskOutputCommand;
 use arcs_host::task_runtime::{RuntimeConfig, TaskRuntime};
 use serde::Deserialize;
 
-const USAGE: &str = "usage: arcs-host --config <host.json> [--list-adapters | --find-capabilities <query.json> | --reasoning-attempts <query.json> | --memory-command <command.json> | [--monitor --stop-file <path> [--control-stdin]] [--runtime <runtime.json>] [--ticks <count>] [--stop-file <path>] | --runtime <runtime.json> [--goal-command <command.json> | --plan-command <command.json> | --task-command <command.json> | --series-command <command.json> | --output-command <command.json> | --task-output-command <command.json> | --secret-command <command.json>]]";
+const USAGE: &str = "usage: arcs-host --config <host.json> [--list-adapters | --find-capabilities <query.json> | --reasoning-attempts <query.json> | --memory-command <command.json> | [--monitor --stop-file <path> [--control-stdin]] [--runtime <runtime.json>] [--ticks <count>] [--stop-file <path>] | --runtime <runtime.json> [--goal-command <command.json> | --plan-command <command.json> | --task-command <command.json> | --series-command <command.json> | --output-command <command.json> | --task-output-command <command.json> | --secret-command <command.json> | --status-command <command.json>]]";
 
 fn read_control_command<T: serde::de::DeserializeOwned>(
     path: PathBuf,
@@ -81,6 +82,7 @@ fn run() -> Result<(), String> {
     let mut task_output_command = None;
     let mut effect_command = None;
     let mut secret_command = None;
+    let mut status_command = None;
     let mut capability_query = None;
     let mut attempt_query = None;
     let mut memory_command = None;
@@ -128,6 +130,8 @@ fn run() -> Result<(), String> {
             effect_command = Some(PathBuf::from(value));
         } else if argument == "--secret-command" && secret_command.is_none() {
             secret_command = Some(PathBuf::from(value));
+        } else if argument == "--status-command" && status_command.is_none() {
+            status_command = Some(PathBuf::from(value));
         } else if argument == "--find-capabilities" && capability_query.is_none() {
             capability_query = Some(PathBuf::from(value));
         } else if argument == "--reasoning-attempts" && attempt_query.is_none() {
@@ -151,6 +155,7 @@ fn run() -> Result<(), String> {
         &task_output_command,
         &effect_command,
         &secret_command,
+        &status_command,
     ]
     .into_iter()
     .filter(|command| command.is_some())
@@ -281,6 +286,9 @@ fn run() -> Result<(), String> {
     let secret_command: Option<SecretCommand> = secret_command
         .map(|path| read_control_command(path, "secret"))
         .transpose()?;
+    let status_command: Option<StatusCommand> = status_command
+        .map(|path| read_control_command(path, "status"))
+        .transpose()?;
     if runtime.is_none() && !monitor && (ticks.is_some() || stop_file.is_some()) {
         return Err(USAGE.into());
     }
@@ -346,7 +354,8 @@ fn run() -> Result<(), String> {
             .or_else(|| output_command.map(OperatorCommand::Output))
             .or_else(|| task_output_command.map(OperatorCommand::TaskOutput))
             .or_else(|| effect_command.map(OperatorCommand::Effect))
-            .or_else(|| secret_command.map(OperatorCommand::Secret));
+            .or_else(|| secret_command.map(OperatorCommand::Secret))
+            .or_else(|| status_command.map(OperatorCommand::Status));
         let (report, receipt) = if let Some(command) = command {
             let receipt = command
                 .apply(&mut runtime, &mut host)
@@ -405,6 +414,10 @@ fn run() -> Result<(), String> {
                 Some(CommandReceipt::Secret(secret)) => {
                     value["secret"] =
                         serde_json::to_value(secret).expect("secret receipt serialization")
+                }
+                Some(CommandReceipt::Status(status)) => {
+                    value["status"] =
+                        serde_json::to_value(status).expect("status receipt serialization")
                 }
                 _ => {}
             }

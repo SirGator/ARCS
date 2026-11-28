@@ -1,0 +1,129 @@
+{
+  "$id": "arcs.information_release.v1",
+  "type": "object",
+  "required": [
+    "requester",
+    "purpose",
+    "role_id",
+    "capabilities",
+    "permissions",
+    "max_classification",
+    "entries",
+    "estimates"
+  ],
+  "properties": {
+    "requester": {"type": "string", "minLength": 1},
+    "purpose": {"type": "string", "minLength": 1},
+    "runtime_id": {"type": "string", "minLength": 1},
+    "role_id": {"type": "string", "minLength": 1},
+    "capabilities": {"type": "array", "items": {"type": "string", "minLength": 1}},
+    "permissions": {"type": "array", "items": {"type": "string", "minLength": 1}},
+    "max_classification": {
+      "type": "string",
+      "enum": ["public", "internal", "confidential", "restricted", "secret"]
+    },
+    "entries": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "context_id",
+          "context_version",
+          "task_sequence",
+          "route_id",
+          "state",
+          "status",
+          "classification",
+          "artifact_versions",
+          "operations"
+        ],
+        "properties": {
+          "context_id": {"type": "string", "minLength": 1},
+          "context_version": {"type": "string", "minLength": 1},
+          "task_sequence": {"type": "integer", "minimum": 1},
+          "route_id": {"type": "string", "minLength": 1},
+          "goal_id": {"type": "string", "minLength": 1},
+          "state": {
+            "type": "string",
+            "enum": [
+              "pending",
+              "running",
+              "waiting",
+              "ready_for_review",
+              "failed",
+              "completed",
+              "cancelled"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "evidenced",
+              "running",
+              "waiting",
+              "blocked",
+              "open_decision",
+              "estimate"
+            ]
+          },
+          "classification": {
+            "type": "string",
+            "enum": ["public", "internal", "confidential", "restricted", "secret"]
+          },
+          "detail": {"type": "string", "minLength": 1},
+          "artifact_versions": {
+            "type": "array",
+            "items": {"type": "string", "minLength": 1}
+          },
+          "operations": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": ["operation_id", "kind", "state"],
+              "properties": {
+                "operation_id": {"type": "string", "minLength": 1},
+                "kind": {"type": "string", "minLength": 1},
+                "state": {
+                  "type": "string",
+                  "enum": [
+                    "planned",
+                    "running",
+                    "succeeded",
+                    "failed",
+                    "cancelled",
+                    "unknown"
+                  ]
+                },
+                "version_id": {"type": "string", "minLength": 1}
+              },
+              "additionalProperties": false
+            }
+          }
+        },
+        "additionalProperties": false
+      }
+    },
+    "estimates": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "scope",
+          "context_tokens",
+          "model_calls",
+          "wall_clock_ms",
+          "cost_micros"
+        ],
+        "properties": {
+          "scope": {"type": "string", "minLength": 1},
+          "context_tokens": {"type": "integer", "minimum": 0},
+          "model_calls": {"type": "integer", "minimum": 0},
+          "wall_clock_ms": {"type": "integer", "minimum": 0},
+          "cost_micros": {"type": "integer", "minimum": 0}
+        },
+        "additionalProperties": false
+      }
+    }
+  },
+  "additionalProperties": false
+}

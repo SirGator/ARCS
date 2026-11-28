@@ -141,6 +141,32 @@
 > vollständige Abnahme von `TEST-11` und `TEST-12`. Nachweis:
 > [Zwischenbericht 28.11.2026](ZWISCHENBERICHT_2026-11-28_BETRIEBSKETTE.md).
 >
+> Fünfzehnter Slice der Erweiterung: autorisiertes Freigeben von
+> Arbeitsständen nach CTX-09 und CTX-10. Die Arbeitskontexte waren da, aber
+> niemand durfte sie fremd lesen: Die interne Liste umfasste alle Kontexte
+> der Instanz, unabhängig von der Rolle des Fragenden. Der Core hat jetzt
+> einen Dienst `ReleaseService`, der aus demselben Store liest und aus vier
+> Regeln – Authority, Schutzstufe, Zweck, Herkunft – entscheidet, was ein
+> Fragender sehen darf. Der Blick auf fremde Arbeit ist die Ausnahme: Er
+> entsteht aus derselben Rolle mit mindestens denselben Fähigkeiten oder aus
+> einer ausdrücklich erteilten Berechtigung (`status.read.all`). Wie die
+> Schutzstufe wird der Zweck von den Quellen der Tätigkeit geerbt. Der
+> Beleg `arcs.information_release.v1` hält die angewandten Regeln und die
+> freigegebenen Kontextversionen fest – auch bei einer Ablehnung, damit
+> nachvollziehbar bleibt, wer was gefragt hat und was nicht freigegeben
+> wurde. Der Bericht trennt belegte Ergebnisse, laufende Arbeit, Wartende,
+> Blockierte, offene Entscheidungen und Schätzungen: Ein abgeschlossener
+> Stand ohne Prüfbericht ist ausdrücklich kein belegtes Ergebnis, und
+> Verbrauchsmessungen stehen in einem eigenen Feld. Die Verweise auf
+> Artefakte sind minimal erforderlich; Nutzdaten werden nie freigegeben.
+> Im Host ist der Dienst als Operatorbefehl (`--status-command`) verdrahtet:
+> persönliche Assistenz und betriebliche Überwachung fragen denselben Core,
+> es gibt keinen zweiten Bestand und keine zweite Wahrheit. `CTX-09` und
+> `CTX-10` sind damit in der Grundlage umgesetzt, `TEST-06` und `TEST-07`
+> sind nachgewiesen. Offen bleiben `CTX-06`, `CTX-07` und `CTX-11` sowie die
+> vollständige Abnahme von `TEST-12`. Nachweis:
+> [Zwischenbericht 28.11.2026](ZWISCHENBERICHT_2026-11-28_INFORMATIONSFREIGABE.md).
+>
 > Elfter Slice der Erweiterung: Organisationsmodell und epistemisches
 > Register nach BIZ-01 und BIZ-02. Der Core konnte Rollen, Ziele, Regeln,
 > Budgets, Fristen, Stakeholder, Risiken und Entscheidungsverantwortung

@@ -712,6 +712,29 @@ impl SqliteArtifactStore {
             .transpose()
     }
 
+    /// Liest die aktuellste Sicht auf alle Artefakte eines Vertrags.
+    ///
+    /// Der Vertrag wird als Ganzes gelesen: Für jeden fachlichen Subject
+    /// zählt nur die neueste Version. Das ist die Grundlage für Sichten, die
+    /// über mehrere Subjects hinweg zustandsorientiert arbeiten, ohne die
+    /// Historie zu durchsuchen.
+    pub fn current_by_schema(&self, schema_id: &SchemaId) -> Result<Vec<Artifact>, StoreError> {
+        let mut statement = self.connection.prepare(
+            "SELECT versions.artifact_json
+             FROM current_artifacts AS current
+             JOIN artifact_versions AS versions
+               ON versions.version_id = current.version_id
+             WHERE current.schema_id = ?1
+             ORDER BY current.subject",
+        )?;
+        let rows = statement.query_map(params![schema_id.0], |row| row.get(0))?;
+        rows.map(|row| {
+            let json: String = row?;
+            serde_json::from_str(&json).map_err(StoreError::Serialization)
+        })
+        .collect()
+    }
+
     /// Liest alle gespeicherten Sichtstände eines `(subject, schema_id)`-Slots.
     ///
     /// Die Reihenfolge entspricht der unveränderlichen Commit-Reihenfolge und

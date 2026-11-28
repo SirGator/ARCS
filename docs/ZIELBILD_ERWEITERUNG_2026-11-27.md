@@ -75,6 +75,32 @@ unstrukturierter Modellkontext.
 > folgenden Abschnitte beschreiben den weiteren Bedarf unverändert fort.
 > Nachweis:
 > [Zwischenbericht 28.11.2026](ZWISCHENBERICHT_2026-11-28_ARBEITSKONTEXTE.md).
+>
+> **Umsetzungsstand 28. November 2026 (zweiter Teil):** Autorisierte Sichten
+> auf das gemeinsame Gedächtnis sind umgesetzt und nachgewiesen. Der Core
+> hat einen Dienst `ReleaseService`, der aus demselben Store liest, aus dem
+> die Arbeitskontexte stammen, und aus vier Regeln entscheidet: Authority,
+> Schutzstufe, Zweck und Herkunft. Ein Blick auf fremde Arbeit ist die
+> Ausnahme; er entsteht aus derselben Rolle mit mindestens denselben
+> Fähigkeiten oder aus einer ausdrücklich erteilten Berechtigung
+> (`status.read.all`). Wie die Schutzstufe wird der Zweck von den Quellen
+> der Tätigkeit geerbt: Eine zweckgebundene Tätigkeit wird für einen anderen
+> Zweck nicht freigegeben. Was nicht freigegeben wird, erscheint nicht –
+> ohne Platzhalter, Zähler oder Grund. Der Beleg
+> `arcs.information_release.v1` hält die angewandten Regeln, den Zweck und
+> die freigegebenen Kontextversionen fest; er entsteht auch bei einer
+> Ablehnung, damit nachvollziehbar bleibt, wer was gefragt hat. Der Bericht
+> trennt belegte Ergebnisse, laufende Arbeit, Wartende, Blockierte, offene
+> Entscheidungen und Schätzungen; ein abgeschlossener Stand ohne
+> Prüfbericht ist ausdrücklich kein belegtes Ergebnis, und Verbrauchsmessungen
+> stehen in einem eigenen Feld. Verweise auf Artefakte sind minimal
+> erforderlich, Nutzdaten werden nie freigegeben. Im Host ist der Dienst als
+> Operatorbefehl verdrahtet: Persönliche Assistenz und betriebliche
+> Überwachung fragen denselben Core. `CTX-09` und `CTX-10` sind damit in der
+> Grundlage erfüllt, `TEST-06` und `TEST-07` sind nachgewiesen. Offen bleiben
+> `CTX-06`, `CTX-07` und `CTX-11` sowie die vollständige Abnahme von
+> `TEST-12`. Nachweis:
+> [Zwischenbericht 28.11.2026](ZWISCHENBERICHT_2026-11-28_INFORMATIONSFREIGABE.md).
 
 ## 18. Unified Multi-Context Runtime – eine Instanz, mehrere Tätigkeiten
 

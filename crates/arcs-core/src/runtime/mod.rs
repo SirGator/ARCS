@@ -4,6 +4,7 @@ pub mod effects;
 pub mod invocation;
 pub mod liveness;
 pub mod ownership;
+pub mod release;
 pub mod reservations;
 pub mod resources;
 pub mod work_context;

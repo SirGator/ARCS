@@ -19,6 +19,7 @@ const BUNDLED_SCHEMAS: &[&str] = &[
     include_str!("../../../schemas/v1/reasoner-selection.schema.json"),
     include_str!("../../../schemas/v1/resource-reservation.schema.json"),
     include_str!("../../../schemas/v1/work-context.schema.json"),
+    include_str!("../../../schemas/v1/information-release.schema.json"),
     include_str!("../../../schemas/v1/effect.schema.json"),
     include_str!("../../../schemas/v1/task-lease.schema.json"),
     include_str!("../../../schemas/v1/host-heartbeat.schema.json"),
