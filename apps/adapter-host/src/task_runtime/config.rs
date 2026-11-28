@@ -25,6 +25,12 @@ fn events() -> usize {
 fn capacity() -> usize {
     1000
 }
+fn heartbeat_interval() -> u64 {
+    super::liveness::DEFAULT_HEARTBEAT_INTERVAL_MS
+}
+fn heartbeat_max_age() -> u64 {
+    super::liveness::DEFAULT_HEARTBEAT_MAX_AGE_MS
+}
 
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -48,6 +54,12 @@ pub struct RuntimeConfig {
     pub max_concurrent_transforms: usize,
     #[serde(default = "capacity")]
     pub max_pending_jobs: usize,
+    /// Abstand zweier Herzschläge der Host-Instanz.
+    #[serde(default = "heartbeat_interval")]
+    pub heartbeat_interval_ms: u64,
+    /// Alter, bis zu dem die Instanz als abwesend gilt.
+    #[serde(default = "heartbeat_max_age")]
+    pub heartbeat_max_age_ms: u64,
     pub routes: Vec<ReasoningRoute>,
 }
 
@@ -151,6 +163,8 @@ impl RuntimeConfig {
             || !(1..=32).contains(&self.max_concurrent_transforms)
             || !(1..=32).contains(&self.routes.len())
             || !(self.routes.len()..=100_000).contains(&self.max_pending_jobs)
+            || !(10..=3_600_000).contains(&self.heartbeat_interval_ms)
+            || !(self.heartbeat_interval_ms..=86_400_000).contains(&self.heartbeat_max_age_ms)
         {
             return Err(invalid(
                 "invalid version, identity, polling limits, capacity or routes",

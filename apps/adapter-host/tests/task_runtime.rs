@@ -284,7 +284,7 @@ fn interrupted_completion_reuses_core_and_driver_journals() {
     })
     .ready_for_review
     .remove(0);
-    let count = host.report().unwrap().stored_artifacts;
+    let count = support::artifacts_without_liveness(&host);
     host.shutdown().unwrap();
     drop(runtime);
     drop(host);
@@ -302,7 +302,7 @@ fn interrupted_completion_reuses_core_and_driver_journals() {
         runtime.tick(&mut host).unwrap().ready_for_review,
         vec![done]
     );
-    assert_eq!(host.report().unwrap().stored_artifacts, count);
+    assert_eq!(support::artifacts_without_liveness(&host), count);
     assert_eq!(
         scalar(&fixture.db("solver"), "SELECT COUNT(*) FROM invocations"),
         1
@@ -731,10 +731,10 @@ fn recalled_context_survives_lost_completion_and_later_memories() {
     let mut host = fixture.host();
     memory::append(&host, "later-memory", "project:nearest");
     let mut runtime = fixture.runtime(&host);
-    let count = host.store().len().unwrap();
+    let count = support::artifacts_without_liveness(&host);
     let replay = runtime.tick(&mut host).unwrap().ready_for_review.remove(0);
     assert_eq!(replay, done);
-    assert_eq!(host.store().len().unwrap(), count);
+    assert_eq!(support::artifacts_without_liveness(&host), count);
     assert_eq!(memory::snapshots(&host).len(), 1);
     assert_eq!(
         scalar(&fixture.db("solver"), "SELECT COUNT(*) FROM invocations"),

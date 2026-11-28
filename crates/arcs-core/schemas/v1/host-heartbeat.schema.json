@@ -1,0 +1,31 @@
+{
+  "$id": "arcs.host_heartbeat.v1",
+  "type": "object",
+  "title": "ARCS Host Heartbeat",
+  "description": "Nachweis der Lebensfähigkeit einer Host-Instanz im Artefaktnetz.",
+  "required": [
+    "host_id",
+    "epoch",
+    "sequence",
+    "observed_at",
+    "activity",
+    "active_tasks",
+    "waiting_tasks",
+    "model_calls"
+  ],
+  "properties": {
+    "host_id": { "type": "string", "minLength": 1 },
+    "epoch": { "type": "integer", "minimum": 1 },
+    "sequence": { "type": "integer", "minimum": 1 },
+    "observed_at": { "type": "string", "format": "date-time" },
+    "activity": {
+      "type": "string",
+      "enum": ["waiting", "working", "recovering", "stopping"]
+    },
+    "active_tasks": { "type": "integer", "minimum": 0 },
+    "waiting_tasks": { "type": "integer", "minimum": 0 },
+    "model_calls": { "type": "integer", "minimum": 0 },
+    "previous_epoch": { "type": "integer", "minimum": 1 }
+  },
+  "additionalProperties": false
+}

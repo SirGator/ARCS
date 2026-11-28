@@ -134,8 +134,13 @@ pub fn run_with_control(
         snapshot(&host, runtime.as_ref(), ticks, &mut cursor, started, writer)?;
         Ok(())
     })();
+    // Der letzte Herzschlag belegt die geordnete Beendigung der Instanz.
+    let stopped = match runtime.as_mut() {
+        Some(runtime) => runtime.stop_liveness(&host).map_err(fail),
+        None => Ok(()),
+    };
     let shutdown = host.shutdown().map_err(fail);
-    match outcome.and(shutdown) {
+    match outcome.and(stopped).and(shutdown) {
         Ok(()) => emit(writer, json!({"event":"stopped"})),
         Err(error) => {
             let _ = emit(writer, json!({"event":"error","message":error}));
@@ -199,6 +204,12 @@ fn snapshot(
         .transpose()
         .map_err(fail)?
         .unwrap_or_default();
+    // Der Herzschlag belegt, dass die Instanz lebt. Der Bericht nennt nur
+    // Zustand und Zaehlwerte der Instanz.
+    let liveness = runtime
+        .map(|runtime| runtime.liveness_report(host))
+        .transpose()
+        .map_err(fail)?;
     let runtime = runtime
         .map(|runtime| runtime.report(ticks))
         .transpose()
@@ -230,7 +241,7 @@ fn snapshot(
     emit(
         writer,
         json!({"event":"snapshot","ticks":ticks,"uptime_ms":started.elapsed().as_millis(),
-        "stored_artifacts":report.stored_artifacts,"world_revision":report.world_revision,
+        "stored_artifacts":report.stored_artifacts,"world_revision":report.world_revision,"liveness":liveness,
         "adapters":adapters,"runtime":runtime,"recent_artifacts":recent,"resource_pools":report.resource_pools,"request_workers":report.request_workers,"transform_workers":report.transform_workers,"execution_workers":host.execution_workers(),"output_workers":host.output_worker_ids(),"ingress_dialogs":host.ingress_status(),"controller_closures":host.controller_closures(),"resource_reservations":reservations,"resource_release_reviews":resource_release_reviews,"reasoner_selections":selections,"reasoning_recoveries":recoveries,"work_contexts":work_contexts,"resource_usages":resource_usages,"adapter_reconnections":reconnects}),
     )
 }

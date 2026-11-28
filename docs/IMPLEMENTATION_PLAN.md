@@ -92,6 +92,26 @@
 > Verdrahtung mit der Aufgabenruntime und die vollständige Abnahme von
 > `TEST-11`. Nachweis:
 > [Zwischenbericht 28.11.2026](ZWISCHENBERICHT_2026-11-28_PROZESSKETTE.md).
+
+> Dreizehnter Slice der Erweiterung: Lebensfähigkeit des Dauerbetriebs nach
+> OPS-01. Der Host konnte dauerhaft laufen, aber der Core wusste nicht, ob
+> die bearbeitende Instanz überhaupt noch arbeitet; ein Ausfall war nur an
+> der Wirkung zu erkennen. Jetzt existiert ein eigener Kernvertrag
+> `arcs.host_heartbeat.v1`: Der Herzschlag ist ein Core-Artefakt mit Epoche,
+> Zustand und den Zählwerten des gemeldeten Zeitraums. Die Epoche kennzeichnet
+> die Verkörperung einer Hostidentität; die Übernahme beim Wiederanlauf ist
+> eindeutig, und eine überholte Instanz wird abgewiesen, statt den Stand der
+> neueren zu überschreiben. Der Zustand `waiting` ist eine geprüfte
+> Zusage: Der Core weist Meldungen ab, die zugleich Wartezustand und laufende
+> Inferenz behaupten. Der Adapterhost zählt Tätigkeiten und Modellaufrufe an
+> den vorhandenen Stellen, schreibt den Nachweis in den Core und meldet den
+> Zustand im Monitorbericht; der kontrollierte Shutdown schreibt einen letzten
+> Herzschlag mit dem Zustand `stopping`. Der gegenseitige Ausschluss zweier
+> Instanzen bleibt beim vorhandenen Journalverschluss, sodass keine zweite
+> Sperre entsteht. `OPS-01` ist damit in der Grundlage umgesetzt; offen
+> bleiben `OPS-02`, `OPS-04`, `OPS-05` (Knoten, Kosten, Übernahme) und
+> `OPS-06` sowie die vollständige Abnahme von `TEST-12`. Nachweis:
+> [Zwischenbericht 28.11.2026](ZWISCHENBERICHT_2026-11-28_LEBENSFAEHIGKEIT.md).
 >
 > Elfter Slice der Erweiterung: Organisationsmodell und epistemisches
 > Register nach BIZ-01 und BIZ-02. Der Core konnte Rollen, Ziele, Regeln,

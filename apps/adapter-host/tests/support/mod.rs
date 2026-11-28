@@ -2,6 +2,21 @@ use std::path::PathBuf;
 use std::process::Command;
 use std::sync::OnceLock;
 
+/// Zählt die Artefakte eines Hosts ohne die Lebensfähigkeitsnachweise.
+///
+/// Ein Neustart schreibt einen neuen Herzschlag in den Core. Aussagen über
+/// Arbeitsartefakte zählen deshalb nur den Rest: Der Herzschlag belegt
+/// Lebensfähigkeit und gehört nicht zum Ergebnis einer Aufgabe.
+#[allow(dead_code)]
+pub fn artifacts_without_liveness(host: &arcs_host::Host) -> usize {
+    host.store()
+        .committed_after(0)
+        .unwrap()
+        .iter()
+        .filter(|committed| committed.artifact.schema_id.0 != "arcs.host_heartbeat.v1")
+        .count()
+}
+
 #[allow(dead_code)]
 pub fn wait_for_interrupted_checkpoint(
     mut tick: impl FnMut() -> Result<arcs_host::task_runtime::TickReport, arcs_host::HostError>,

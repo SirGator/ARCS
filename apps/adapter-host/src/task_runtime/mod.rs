@@ -8,6 +8,7 @@ pub mod formal;
 pub mod goal;
 mod job_failure;
 mod journal;
+mod liveness;
 pub mod output;
 pub mod ownership;
 pub mod plan_output;
@@ -27,6 +28,7 @@ pub use config::{ReasoningRoute, RuntimeConfig};
 pub(crate) use control::ControlReleaseIntent;
 pub use control::ResourceEvidenceReview;
 pub use journal::dispatch::{DispatchClassReport, DispatchReport};
+pub use liveness::LivenessReport;
 pub use resources::ResourceReport;
 pub use work_context::{OperationReport, WorkContextReport};
 
@@ -131,6 +133,7 @@ pub struct TaskRuntime {
     identity: Value,
     core_database: std::path::PathBuf,
     journal: Journal,
+    liveness: liveness::LivenessReporter,
     control_cursor: u64,
     has_reasoner_selection: bool,
     has_reasoning_recovery: bool,
@@ -171,11 +174,18 @@ impl TaskRuntime {
             })
         });
         let has_recurrence = config.routes.iter().any(|route| route.recurrence.is_some());
+        let liveness = liveness::LivenessReporter::open(
+            host,
+            &config.runtime_id,
+            config.heartbeat_interval_ms,
+            config.heartbeat_max_age_ms,
+        )?;
         Ok(Self {
             config,
             identity,
             core_database: host.database_path().into(),
             journal,
+            liveness,
             control_cursor: 0,
             has_reasoner_selection,
             has_reasoning_recovery,
@@ -298,6 +308,7 @@ impl TaskRuntime {
             // bindet Ziel, Planrevision, Artefaktversionen und Operationen an
             // den Task, ohne eine eigene Agenteninstanz zu starten.
             self.start_work_context(host, sequence, &route, &input)?;
+            self.liveness.note_task();
             match self.advance_job(host, sequence, &route, &input, now) {
                 Ok(Some(completed)) => {
                     self.journal.complete(&completed)?;
@@ -313,7 +324,26 @@ impl TaskRuntime {
         self.cleanup_control_sessions(host)?;
         let selection = self.ingress_selection(caught_up, report.backpressure)?;
         host.start_live_ingress(&selection)?;
+        self.report_liveness(host)?;
         Ok(report)
+    }
+
+    /// Schreibt den Herzschlag der Host-Instanz, wenn er fällig ist.
+    ///
+    /// Der Nachweis entsteht im Core und ist damit Teil des Artefaktnetzes.
+    /// Eine überholte Instanz wird dabei abgewiesen: Ihr Zustand darf den
+    /// Stand der neueren Verkörperung nicht überschreiben.
+    fn report_liveness(&mut self, host: &Host) -> Result<(), HostError> {
+        let waiting = u32::try_from(self.journal.pending()?).unwrap_or(u32::MAX);
+        self.liveness.beat(host, waiting)?;
+        Ok(())
+    }
+
+    /// Meldet die kontrollierte Beendigung der Host-Instanz.
+    ///
+    /// Der letzte Herzschlag belegt, dass die Instanz geordnet endete.
+    pub fn stop_liveness(&mut self, host: &Host) -> Result<(), HostError> {
+        self.liveness.stop(host)
     }
 
     fn ingress_selection(

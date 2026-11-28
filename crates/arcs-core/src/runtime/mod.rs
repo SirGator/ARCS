@@ -2,6 +2,7 @@
 pub mod agent_cycle;
 pub mod effects;
 pub mod invocation;
+pub mod liveness;
 pub mod ownership;
 pub mod reservations;
 pub mod resources;
@@ -15,6 +16,10 @@ pub use effects::{
     EffectResolution, EffectService, EffectState,
 };
 pub use invocation::*;
+pub use liveness::{
+    HeartbeatRequest, HostActivity, HostHeartbeat, HostStatus, Liveness, LivenessError,
+    LivenessService,
+};
 pub use ownership::{LeaseState, OwnershipError, OwnershipService, TaskLease};
 pub use resources::{
     BudgetDimension, BudgetRemaining, BudgetVerdict, ResourceError, ResourceMeter, ResourceSample,

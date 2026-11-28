@@ -540,6 +540,27 @@ erfüllt und als Vertrag festzuhalten.
 Retry, kontrollierter Shutdown) ist als eigener Dienst zu führen. Bestehende
 Scheduling-Logik bleibt im Task-Runtime, nicht im Host.
 
+> **Umsetzungsstand 28. November 2026:** Der Host-Lebenszyklus ist als
+> eigener Core-Vertrag geführt. Der Herzschlag (`arcs.host_heartbeat.v1`) ist
+> ein versioniertes Core-Artefakt mit Epoche, Zustand und den Zählwerten des
+> gemeldeten Zeitraums; er liegt damit im Artefaktnetz und wird über die
+> bestehende Zugriffsgrenze geprüft. Die Epoche kennzeichnet die Verkörperung
+> einer Hostidentität: Der Wiederanlauf übernimmt die nächste Epoche, schreibt
+> die vorherige mit und weist eine überholte Instanz ab, statt deren
+> Überschreiben zuzulassen. Der Zustand `waiting` ist eine geprüfte Zusage:
+> Der Core weist Meldungen ab, die zugleich Wartezustand und laufende
+> Inferenz behaupten; damit ist „keine permanente LLM-Inferenz im
+> Wartezustand“ Bedingung und nicht Beobachtung. Der Adapterhost zählt
+> Tätigkeiten und Modellaufrufe an den vorhandenen Stellen, schreibt den
+> Nachweis in den Core und meldet den Zustand im Monitorbericht; der
+> kontrollierte Shutdown schreibt einen letzten Herzschlag mit dem Zustand
+> `stopping`. Ereignisse, geplante Aktivierungen, Wiederkehrung, Wiederaufnahme
+> und begrenzter Retry waren bereits vorhanden und bleiben in der
+> Aufgabenruntime; der Core führt sie nicht ein zweites Mal ein. `OPS-01` ist
+> damit in der Grundlage umgesetzt. Offen bleiben `OPS-02`, `OPS-04`,
+> `OPS-05` (Knoten, Kosten und Übernahme) und `OPS-06`. Nachweis:
+> [Zwischenbericht 28.11.2026](ZWISCHENBERICHT_2026-11-28_LEBENSFAEHIGKEIT.md).
+
 **OPS-02 – Execution Nodes.**
 *Bezug zum Ist-Stand:* Adapter laufen als getrennte Prozesse und besitzen
 authentifizierte Identitäten und Capabilities (`registration/registry.rs`,

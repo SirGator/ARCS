@@ -18,6 +18,18 @@ struct Fixture {
     directory: PathBuf,
 }
 impl Fixture {
+    /// Zählt die Nachweise der Instanz im Core.
+    fn heartbeats(&self) -> usize {
+        let store =
+            arcs::store::SqliteArtifactStore::open(self.directory.join("db/core.sqlite")).unwrap();
+        store
+            .history(
+                &arcs::core::SubjectId("host-heartbeat:desktop-runtime".into()),
+                &arcs::core::SchemaId("arcs.host_heartbeat.v1".into()),
+            )
+            .unwrap()
+            .len()
+    }
     fn new() -> Self {
         static NEXT: AtomicU64 = AtomicU64::new(1);
         let directory = std::env::temp_dir().join(format!(
@@ -522,7 +534,7 @@ fn runtime_monitor_reports_durable_review_counts_and_replays_after_restart() {
     runtime["routes"][0]["source"]["adapter_id"] = json!("multi.input.left");
     runtime["routes"][0]["reasoner"]["adapter_id"] = json!("multi.reasoner.solver");
     fixture.write("runtime.json", &runtime);
-    let mut prior = None;
+    let mut prior: Option<(i64, i64)> = None;
     for _ in 0..2 {
         let output = Command::new(env!("CARGO_BIN_EXE_arcs-host"))
             .arg("--config")
@@ -550,10 +562,14 @@ fn runtime_monitor_reports_durable_review_counts_and_replays_after_restart() {
             .unwrap();
         assert_eq!(snapshot["runtime"]["ready_for_review"], 1);
         assert_eq!(snapshot["runtime"]["pending_jobs"], 0);
-        if let Some(prior) = prior {
-            assert_eq!(snapshot["stored_artifacts"], prior);
+        // Der Wiederanlauf erzeugt keine neuen Arbeitsartefakte. Der Nachweis
+        // der Instanz ist davon getrennt zu zaehlen.
+        let beats = fixture.heartbeats() as i64;
+        let stored = snapshot["stored_artifacts"].as_i64().unwrap();
+        if let Some((prior_total, prior_beats)) = prior {
+            assert_eq!(stored - prior_total, beats - prior_beats);
         }
-        prior = Some(snapshot["stored_artifacts"].clone());
+        prior = Some((stored, beats));
     }
 }
 

@@ -88,6 +88,7 @@ impl TaskRuntime {
         sequence: u64,
         usage: ReportedUsage,
     ) -> Result<(), HostError> {
+        self.liveness.note_model_call();
         let mut sample = ResourceSample::new(self.task_scope(sequence));
         sample.model_calls = 1;
         sample.operations = 1;
@@ -107,6 +108,7 @@ impl TaskRuntime {
         host: &Host,
         sequence: u64,
     ) -> Result<(), HostError> {
+        self.liveness.note_model_call();
         let mut sample = ResourceSample::new(self.task_scope(sequence));
         sample.model_calls = 1;
         sample.reported_by = Some("arcs.adapter-host".into());
