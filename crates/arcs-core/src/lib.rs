@@ -19,6 +19,8 @@ pub mod io;
 pub mod learning;
 /// Versioned epistemic annotations over the shared Artifact Store.
 pub mod memory;
+/// Organisations- und Fallmodell: heterarchische Struktur und epistemisches Register.
+pub mod organisation;
 /// Kontrollierte Informationsflüsse nach außen: Grenzen und Geheimnisse.
 pub mod privacy;
 /// Kuratierter Fallback für neue oder komplexe Situationen.

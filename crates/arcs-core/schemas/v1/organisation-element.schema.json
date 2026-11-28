@@ -1,0 +1,63 @@
+{
+  "$id": "arcs.organisation_element.v1",
+  "type": "object",
+  "title": "ARCS Organisation Element",
+  "description": "Ein organisationales Element der heterarchischen Arbeitsorganisation.",
+  "required": ["element_id", "kind", "title", "status"],
+  "properties": {
+    "element_id": { "type": "string", "minLength": 1 },
+    "kind": {
+      "type": "string",
+      "enum": [
+        "objective",
+        "role",
+        "budget",
+        "rule",
+        "stakeholder",
+        "risk",
+        "deadline",
+        "decision_authority"
+      ]
+    },
+    "title": { "type": "string", "minLength": 1 },
+    "status": { "type": "string", "enum": ["active", "retired"] },
+    "parent": { "type": "string", "minLength": 1 },
+    "peers": {
+      "type": "array",
+      "items": { "type": "string", "minLength": 1 }
+    },
+    "responsibilities": {
+      "type": "array",
+      "items": { "type": "string", "minLength": 1 }
+    },
+    "goals": {
+      "type": "array",
+      "items": { "type": "string", "minLength": 1 }
+    },
+    "policies": {
+      "type": "array",
+      "items": { "type": "string", "minLength": 1 }
+    },
+    "capabilities": {
+      "type": "array",
+      "items": { "type": "string", "minLength": 1 }
+    },
+    "budget": {
+      "type": "object",
+      "required": ["budget_id", "currency", "limit"],
+      "properties": {
+        "budget_id": { "type": "string", "minLength": 1 },
+        "currency": { "type": "string", "minLength": 1 },
+        "limit": { "type": "integer", "minimum": 0 }
+      },
+      "additionalProperties": false
+    },
+    "deadline": { "type": "string", "minLength": 1 },
+    "decision_authority": { "type": "string", "minLength": 1 },
+    "risks": {
+      "type": "array",
+      "items": { "type": "string", "minLength": 1 }
+    }
+  },
+  "additionalProperties": false
+}

@@ -76,6 +76,26 @@
 > `TEST-11`. Nachweis:
 > [Zwischenbericht 28.11.2026](ZWISCHENBERICHT_2026-11-28_AUTONOMIE.md).
 >
+> Elfter Slice der Erweiterung: Organisationsmodell und epistemisches
+> Register nach BIZ-01 und BIZ-02. Der Core konnte Rollen, Ziele, Regeln,
+> Budgets, Fristen, Stakeholder, Risiken und Entscheidungsverantwortung
+> weder als Artefakte ablegen noch eine unvollständige Beschreibung in
+> belegte Anforderungen, Annahmen, Hypothesen und offene Fragen trennen. Jetzt
+> gibt es ein eigenes Kernmodul `organisation`: Ein Element ist ein
+> versioniertes Core-Artefakt (`arcs.organisation_element.v1`) mit Art und
+> den dazu nötigen Angaben; die heterarchische Ordnung bleibt Beziehung und
+> wird nicht zur Befehlsfolge, und ohne benannte Verantwortung entscheidet
+> niemand automatisch. Ein Fall (`arcs.business_case.v1`) trägt das
+> epistemische Register; jede Aussagenart verlangt eigene Nachweise, damit
+> nur Belegtes als bestätigt geführt wird. Die Prüfung benennt fehlende
+> Anforderungen und ungedeckte Risiken, und der Übergang in den
+> planungsreifen Zustand wird verweigert, solange eine offene Frage oder eine
+> unbelegte Anforderung offensteht. Das Budget wird nur benannt; die
+> Durchsetzung bleibt beim bestehenden Budgetkonzept der kontrollierten
+> Autonomie. Offen bleiben die Prozesskette aus BIZ-04, die Verbindung zur
+> Aufgabenruntime und die vollständige Abnahme von `TEST-11`. Nachweis:
+> [Zwischenbericht 28.11.2026](ZWISCHENBERICHT_2026-11-28_ORGANISATION.md).
+>
 > Zehnter Slice der Erweiterung: Verbrauchsmessung nach CTX-07. Der Core
 > kannte bisher keine Ressourcenmessung; das `WorkBudget` des
 > Arbeitskontexts nannte Grenzen, die nirgends geprüft und nirgends

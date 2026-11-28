@@ -1,0 +1,68 @@
+{
+  "$id": "arcs.business_case.v1",
+  "type": "object",
+  "title": "ARCS Business Case",
+  "description": "Ein Fall mit epistemischem Register aus Anforderungen, Annahmen, Hypothesen und offenen Fragen.",
+  "required": ["case_id", "title", "state"],
+  "properties": {
+    "case_id": { "type": "string", "minLength": 1 },
+    "title": { "type": "string", "minLength": 1 },
+    "state": {
+      "type": "string",
+      "enum": ["intake", "clarifying", "ready", "in_progress", "closed"]
+    },
+    "objective": { "type": "string", "minLength": 1 },
+    "roles": {
+      "type": "array",
+      "items": { "type": "string", "minLength": 1 }
+    },
+    "budget": {
+      "type": "object",
+      "required": ["budget_id", "currency", "limit"],
+      "properties": {
+        "budget_id": { "type": "string", "minLength": 1 },
+        "currency": { "type": "string", "minLength": 1 },
+        "limit": { "type": "integer", "minimum": 0 }
+      },
+      "additionalProperties": false
+    },
+    "risks": {
+      "type": "array",
+      "items": { "type": "string", "minLength": 1 }
+    },
+    "statements": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["statement_id", "kind", "text", "status"],
+        "properties": {
+          "statement_id": { "type": "string", "minLength": 1 },
+          "kind": {
+            "type": "string",
+            "enum": ["requirement", "assumption", "hypothesis", "open_question"]
+          },
+          "text": { "type": "string", "minLength": 1 },
+          "evidence": {
+            "type": "array",
+            "items": { "type": "string", "minLength": 1 }
+          },
+          "derived_from": {
+            "type": "array",
+            "items": { "type": "string", "minLength": 1 }
+          },
+          "answers": {
+            "type": "array",
+            "items": { "type": "string", "minLength": 1 }
+          },
+          "covers": {
+            "type": "array",
+            "items": { "type": "string", "minLength": 1 }
+          },
+          "status": { "type": "string", "enum": ["open", "retracted"] }
+        },
+        "additionalProperties": false
+      }
+    }
+  },
+  "additionalProperties": false
+}

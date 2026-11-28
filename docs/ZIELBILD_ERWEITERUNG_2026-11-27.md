@@ -714,6 +714,28 @@ festzulegen; die nachstehenden Slices sind Empfehlungen, keine Zusicherung.
 > unautorisierte Wirkung sind nachgewiesen. Nachweis:
 > [Zwischenbericht 28.11.2026](ZWISCHENBERICHT_2026-11-28_AUTONOMIE.md).
 >
+> **Umsetzungsstand BIZ-01 und BIZ-02 (28. November 2026):** Der Core
+> kannte weder Organisationsstruktur als Daten noch eine epistemische
+> Trennung von Anforderungen. Beides existiert jetzt im Kernmodul
+> `organisation`. Ein organisationales Element ist ein versioniertes
+> Core-Artefakt (`arcs.organisation_element.v1`); seine Art verlangt die
+> nötigen Angaben (Ziel, Zuständigkeit, Budget, Regel, Risiko, Frist). Die
+> heterarchische Ordnung bleibt Beziehung: `parent` und `peers` begründen
+> keine Rangfolge, und ohne benannte entscheidungsverantwortliche Instanz
+> entscheidet niemand automatisch. Ein Fall (`arcs.business_case.v1`) trägt
+> das epistemische Register; jede Aussagenart verlangt eigene Nachweise
+> (Beleg für bestätigte Anforderungen, Herleitung für Hypothesen, keine für
+> Annahmen und offene Fragen), damit nur Belegtes als bestätigt geführt wird.
+> Die Prüfung benennt fehlende Anforderungen und ungedeckte Risiken, und
+> der Übergang in den planungsreifen Zustand wird verweigert, solange eine
+> offene Frage oder eine unbelegte Anforderung offensteht. Budgets werden nur
+> benannt; ihre Durchsetzung bleibt beim bestehenden Budgetkonzept der
+> kontrollierten Autonomie. Nicht umgesetzt sind die Prozesskette aus
+> BIZ-04, die Aufnahme von Ereignissen als autorisierte Aufgaben und die
+> Erzeugung des Registers aus einer unvollständigen Beschreibung. `TEST-11`
+> ist damit nicht abgenommen. Nachweis:
+> [Zwischenbericht 28.11.2026](ZWISCHENBERICHT_2026-11-28_ORGANISATION.md).
+>
 > **Umsetzungsstand CTX-07 (28. November 2026):** Die Verbrauchsmessung
 > existiert jetzt im Core. Ein Geltungsbereich unterscheidet `Task` und
 > `Service`; eine gemeldete Probe beschreibt nur den Zuwachs, der kumulative
