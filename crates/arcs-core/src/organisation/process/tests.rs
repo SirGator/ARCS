@@ -195,6 +195,72 @@ fn a_template_is_stored_as_a_versioned_core_artifact() {
 }
 
 #[test]
+fn a_run_is_opened_for_a_case_without_a_known_run_id() {
+    let store = store();
+    let schemas = schemas();
+    let service = ProcessService::new(&store, &schemas, &Time);
+    ready_case(&store, &schemas, "fall-20");
+
+    service
+        .publish_template(
+            &ProcessTemplateDraft::new("kette-20", "Fehlerbehandlung")
+                .with_steps([step("untersuchen", StepGate::Open)]),
+        )
+        .unwrap();
+
+    let run = service
+        .open_run_for_case("kette-20", "fall-20", None)
+        .unwrap();
+    assert_eq!(run.case_id, "fall-20");
+    assert_eq!(
+        run.run_id,
+        ProcessService::run_id_for_case("kette-20", "fall-20")
+    );
+    // Ein Neustart öffnet keinen zweiten Lauf.
+    let again = service
+        .open_run_for_case("kette-20", "fall-20", None)
+        .unwrap();
+    assert_eq!(again.version_id, run.version_id);
+    assert_eq!(service.history(&run.run_id).unwrap().len(), 1);
+}
+
+#[test]
+fn a_case_that_is_not_ready_blocks_the_run_of_its_chain() {
+    let store = store();
+    let schemas = schemas();
+    let service = ProcessService::new(&store, &schemas, &Time);
+    let cases = CaseService::new(&store, &schemas, &Time);
+
+    service
+        .publish_template(
+            &ProcessTemplateDraft::new("kette-21", "Fehlerbehandlung")
+                .with_steps([step("untersuchen", StepGate::Open)]),
+        )
+        .unwrap();
+    cases
+        .open(&CaseDraft::new("fall-21", "Kundenauftrag"))
+        .unwrap();
+    let current = cases.current("fall-21").unwrap().unwrap();
+    cases
+        .add_statement(
+            &current,
+            CaseStatement::new("q-1", StatementKind::OpenQuestion, "Welche Menge?"),
+        )
+        .unwrap();
+
+    let error = service
+        .open_run_for_case("kette-21", "fall-21", None)
+        .unwrap_err();
+    assert!(matches!(error, ProcessError::CaseNotReady(_)));
+    assert!(
+        service
+            .current_run(&ProcessService::run_id_for_case("kette-21", "fall-21"))
+            .unwrap()
+            .is_none()
+    );
+}
+
+#[test]
 fn a_template_without_steps_is_rejected() {
     let store = store();
     let schemas = schemas();

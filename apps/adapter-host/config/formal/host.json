@@ -64,7 +64,7 @@
         "/usr/bin/lean"
       ],
       "grant_file": "formal-grant.json",
-      "timeout_ms": 15000
+      "timeout_ms": 130000
     }
   ]
 }

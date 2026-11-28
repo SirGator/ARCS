@@ -265,6 +265,50 @@ impl<'a> CaseService<'a> {
         Ok(Some(records::parse_case(&artifact)?))
     }
 
+    /// Nimmt ein Ereignis als belegte Anforderung in einen Fall auf.
+    ///
+    /// Das Ereignis ist der Beleg: Ohne Ereignis entsteht keine bestätigte
+    /// Anforderung. Der Aufruf ist idempotent, damit ein Neustart weder
+    /// einen zweiten Fall noch eine zweite Aussage erzeugt. Ein bereits
+    /// vorhandener Fall behält Titel und Register; nur die fehlende Aussage
+    /// wird ergänzt.
+    pub fn intake(
+        &self,
+        case_id: &str,
+        title: &str,
+        statement_id: &str,
+        text: &str,
+        evidence: VersionId,
+    ) -> Result<BusinessCase, OrganisationError> {
+        // Der Beleg wird vor dem Fall geprüft: Ohne Ereignis entsteht weder
+        // ein offener Fall noch eine halb bestätigte Anforderung.
+        if self.store.get(&evidence)?.is_none() {
+            return Err(OrganisationError::UnknownArtifact(evidence));
+        }
+        let current = match self.current(case_id)? {
+            Some(case) => case,
+            None => self.open(&CaseDraft::new(case_id, title))?,
+        };
+        if current
+            .statements
+            .iter()
+            .any(|entry| entry.statement_id == statement_id)
+        {
+            return Ok(current);
+        }
+        let statement = CaseStatement::new(statement_id, StatementKind::Requirement, text)
+            .with_evidence([evidence]);
+        let current = self.add_statement(&current, statement)?;
+        // Der Zustand folgt dem Register: Sobald eine belegte Anforderung
+        // vorliegt und nichts blockiert, ist der Fall planungsreif.
+        if self.assess(&current).ready_for_planning
+            && matches!(current.state, CaseState::Intake | CaseState::Clarifying)
+        {
+            return self.set_state(&current, CaseState::Ready);
+        }
+        Ok(current)
+    }
+
     /// Liest die vollständige Historie eines Falls.
     pub fn history(&self, case_id: &str) -> Result<Vec<BusinessCase>, OrganisationError> {
         let artifacts = self.store.history(

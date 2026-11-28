@@ -13,6 +13,7 @@ pub mod output;
 pub mod ownership;
 pub mod plan_output;
 pub mod planning;
+pub mod process;
 pub mod queue;
 pub mod reasoner_selection;
 mod reasoning;
@@ -29,9 +30,11 @@ pub(crate) use control::ControlReleaseIntent;
 pub use control::ResourceEvidenceReview;
 pub use journal::dispatch::{DispatchClassReport, DispatchReport};
 pub use liveness::LivenessReport;
+pub use process::{ChainProgress, ProcessChain, ProcessStepState};
 pub use resources::ResourceReport;
 pub use work_context::{OperationReport, WorkContextReport};
 
+use std::collections::HashMap;
 use std::time::{Duration, Instant};
 
 use arcs::core::{Artifact, VersionId};
@@ -66,6 +69,8 @@ pub struct TickReport {
     pub recurring_jobs: Vec<u64>,
     pub ready_for_review: Vec<CompletedTask>,
     pub failed: Vec<FailedTask>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub blocked: Vec<BlockedTask>,
     pub waiting_resources: Vec<ResourceWait>,
     pub expired_tasks: Vec<u64>,
 }
@@ -79,6 +84,13 @@ pub struct ResourceWait {
 }
 #[derive(Debug, Serialize)]
 pub struct FailedTask {
+    pub sequence: u64,
+    pub route_id: String,
+    pub error: String,
+}
+/// Ein Auftrag, dessen Stufe die Belege nicht trägt.
+#[derive(Debug, Serialize)]
+pub struct BlockedTask {
     pub sequence: u64,
     pub route_id: String,
     pub error: String,
@@ -103,6 +115,7 @@ pub struct RuntimeReport {
     pub output_deliveries: Vec<output::OutputDelivery>,
     pub ready_for_review: u64,
     pub failed_jobs: u64,
+    pub blocked_jobs: u64,
     pub cancelled_jobs: u64,
     pub source_cursor: u64,
     pub completed_goals: u64,
@@ -126,6 +139,7 @@ pub struct RuntimeReport {
     pub expired_jobs: u64,
     pub next_deadline_unix_ms: Option<u64>,
     pub task_deadlines: Vec<deadlines::TaskDeadline>,
+    pub process_chains: Vec<process::ChainStatus>,
 }
 
 pub struct TaskRuntime {
@@ -134,6 +148,7 @@ pub struct TaskRuntime {
     core_database: std::path::PathBuf,
     journal: Journal,
     liveness: liveness::LivenessReporter,
+    process_routes: HashMap<String, (usize, usize)>,
     control_cursor: u64,
     has_reasoner_selection: bool,
     has_reasoning_recovery: bool,
@@ -180,12 +195,15 @@ impl TaskRuntime {
             config.heartbeat_interval_ms,
             config.heartbeat_max_age_ms,
         )?;
+        let process_routes = process_routes(&config);
+        process::publish_chains(host, &config.processes)?;
         Ok(Self {
             config,
             identity,
             core_database: host.database_path().into(),
             journal,
             liveness,
+            process_routes,
             control_cursor: 0,
             has_reasoner_selection,
             has_reasoning_recovery,
@@ -311,6 +329,21 @@ impl TaskRuntime {
             self.liveness.note_task();
             match self.advance_job(host, sequence, &route, &input, now) {
                 Ok(Some(completed)) => {
+                    // Eine Prozesskette prueft die Stufe, bevor der Auftrag
+                    // als fertig gilt. Tragen die Belege die Bedingung nicht,
+                    // bleibt die Stufe offen und der Auftrag wird blockiert.
+                    if let Some(outcome) =
+                        self.advance_process_chain(host, &route, &input, &completed)?
+                        && let ProcessStepState::Refused(reason) = &outcome.state
+                    {
+                        self.journal.block(sequence, &completed, reason)?;
+                        report.blocked.push(BlockedTask {
+                            sequence,
+                            route_id: route.id.clone(),
+                            error: reason.clone(),
+                        });
+                        continue;
+                    }
                     self.journal.complete(&completed)?;
                     self.finish_work_context(host, sequence, &completed.result_version_id)?;
                     report.ready_for_review.push(completed);
@@ -322,6 +355,9 @@ impl TaskRuntime {
             }
         }
         self.cleanup_control_sessions(host)?;
+        // Blockierte Stufen werden erneut geprüft: Fehlende Belege, etwa eine
+        // menschliche Entscheidung, können später nachkommen.
+        self.reconcile_process_chains(host)?;
         let selection = self.ingress_selection(caught_up, report.backpressure)?;
         host.start_live_ingress(&selection)?;
         self.report_liveness(host)?;
@@ -522,6 +558,7 @@ impl TaskRuntime {
             output_deliveries: self.journal.recent_output_deliveries()?,
             ready_for_review: count("ready_for_review")?,
             failed_jobs: count("failed")?,
+            blocked_jobs: count("blocked")?,
             cancelled_jobs: count("cancelled")?,
             source_cursor: self
                 .journal
@@ -552,6 +589,12 @@ impl TaskRuntime {
             expired_jobs,
             next_deadline_unix_ms,
             task_deadlines: self.journal.deadlines_for_report()?,
+            process_chains: self
+                .journal
+                .process_chains()?
+                .iter()
+                .map(process::ChainStatus::from)
+                .collect(),
         })
     }
     /// Stop wird zwischen Runden und während Wartepausen geprüft. Paralleles
@@ -590,6 +633,20 @@ impl TaskRuntime {
 }
 fn matches_source(route: &ReasoningRoute, artifact: &Artifact) -> bool {
     matches_capability(&route.source, &route.input_schema_id, artifact)
+}
+
+/// Bindet Routen an die Stufen ihrer Prozesskette.
+///
+/// Jede Route bearbeitet höchstens eine Stufe. Die Zuordnung wird einmal beim
+/// Öffnen berechnet, damit ein Tick keine Konfiguration neu auslegt.
+fn process_routes(config: &RuntimeConfig) -> HashMap<String, (usize, usize)> {
+    let mut routes = HashMap::new();
+    for (chain_index, chain) in config.processes.iter().enumerate() {
+        for (step_index, step) in chain.steps.iter().enumerate() {
+            routes.insert(step.route_id.clone(), (chain_index, step_index));
+        }
+    }
+    routes
 }
 fn matches_capability(
     source: &arcs::adapters::CapabilityRef,

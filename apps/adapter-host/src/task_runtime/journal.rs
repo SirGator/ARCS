@@ -98,6 +98,7 @@ impl Journal {
         connection.execute_batch("PRAGMA synchronous=FULL;
             CREATE TABLE IF NOT EXISTS runtime_installation(singleton INTEGER PRIMARY KEY CHECK(singleton=1),identity TEXT NOT NULL,cursor INTEGER NOT NULL DEFAULT 0 CHECK(cursor>=0));
             CREATE TABLE IF NOT EXISTS runtime_jobs(sequence INTEGER PRIMARY KEY AUTOINCREMENT,route_id TEXT NOT NULL,input_version TEXT NOT NULL,source_sequence INTEGER NOT NULL,state TEXT NOT NULL CHECK(state IN ('pending','running','failed','ready_for_review')),error TEXT,result_json TEXT,UNIQUE(route_id,input_version));
+            CREATE TABLE IF NOT EXISTS runtime_process_chains(chain_id TEXT NOT NULL,case_id TEXT NOT NULL,run_id TEXT NOT NULL,route_id TEXT NOT NULL,step_id TEXT NOT NULL,sequence INTEGER NOT NULL,state TEXT NOT NULL,detail TEXT,PRIMARY KEY(chain_id,case_id));
             CREATE INDEX IF NOT EXISTS runtime_pending ON runtime_jobs(state,sequence);").map_err(db)?;
         let identity = serde_json::to_string(
             &json!({"journal":path,"core_database":host.database_path(),"definition":identity}),
@@ -266,6 +267,108 @@ impl Journal {
     pub fn complete(&self, result: &CompletedTask) -> Result<(), HostError> {
         self.connection.execute("UPDATE runtime_jobs SET state='ready_for_review',error=NULL,result_json=?2 WHERE sequence=?1",params![result.sequence.min(i64::MAX as u64) as i64,serde_json::to_string(result).map_err(|e| invalid(e.to_string()))?]).map_err(db)?;
         Ok(())
+    }
+
+    /// Blockiert einen Auftrag, dessen Stufe die Belege nicht trägt.
+    ///
+    /// Das Ergebnis bleibt erhalten: Die Belege der Stufe sind der Grund der
+    /// Prüfung und werden bei einer späteren Runde erneut gebraucht.
+    pub fn block(
+        &self,
+        sequence: u64,
+        result: &CompletedTask,
+        reason: &str,
+    ) -> Result<(), HostError> {
+        let detail = reason.chars().take(2000).collect::<String>();
+        self.connection
+            .execute(
+                "UPDATE runtime_jobs SET state='blocked',error=?2,result_json=?3 WHERE sequence=?1",
+                params![
+                    sequence.min(i64::MAX as u64) as i64,
+                    detail,
+                    serde_json::to_string(result).map_err(|error| invalid(error.to_string()))?
+                ],
+            )
+            .map_err(db)?;
+        Ok(())
+    }
+
+    /// Gibt einen blockierten Auftrag wieder frei.
+    pub fn unblock(&self, sequence: u64) -> Result<(), HostError> {
+        self.connection
+            .execute(
+                "UPDATE runtime_jobs SET state='ready_for_review',error=NULL WHERE sequence=?1 AND state='blocked'",
+                [sequence.min(i64::MAX as u64) as i64],
+            )
+            .map_err(db)?;
+        Ok(())
+    }
+
+    /// Liest das gespeicherte Ergebnis eines Auftrags.
+    pub fn job_result(&self, sequence: u64) -> Result<Option<CompletedTask>, HostError> {
+        let result: Option<String> = self
+            .connection
+            .query_row(
+                "SELECT result_json FROM runtime_jobs WHERE sequence=?1",
+                [sequence.min(i64::MAX as u64) as i64],
+                |row| row.get(0),
+            )
+            .optional()
+            .map_err(db)?;
+        match result {
+            Some(json) => Ok(Some(serde_json::from_str(&json).map_err(|error| {
+                invalid(format!("invalid saved completion: {error}"))
+            })?)),
+            None => Ok(None),
+        }
+    }
+
+    /// Schreibt den Fortschritt einer Prozesskette fort.
+    pub fn record_process_chain(
+        &self,
+        progress: &super::process::ChainProgress,
+    ) -> Result<(), HostError> {
+        self.connection
+            .execute(
+                "INSERT INTO runtime_process_chains(chain_id,case_id,run_id,route_id,step_id,sequence,state,detail)
+                 VALUES(?1,?2,?3,?4,?5,?6,?7,?8)
+                 ON CONFLICT(chain_id,case_id) DO UPDATE SET run_id=?3,route_id=?4,step_id=?5,sequence=?6,state=?7,detail=?8",
+                params![
+                    progress.chain_id,
+                    progress.case_id,
+                    progress.run_id,
+                    progress.route_id,
+                    progress.step_id,
+                    progress.sequence.min(i64::MAX as u64) as i64,
+                    progress.state,
+                    progress.detail
+                ],
+            )
+            .map_err(db)?;
+        Ok(())
+    }
+
+    /// Liest den Fortschritt aller Prozessketten.
+    pub fn process_chains(&self) -> Result<Vec<super::process::ChainProgress>, HostError> {
+        let mut statement = self
+            .connection
+            .prepare("SELECT chain_id,case_id,run_id,route_id,step_id,sequence,state,detail FROM runtime_process_chains ORDER BY chain_id,case_id")
+            .map_err(db)?;
+        let rows = statement
+            .query_map([], |row| {
+                Ok(super::process::ChainProgress {
+                    chain_id: row.get(0)?,
+                    case_id: row.get(1)?,
+                    run_id: row.get(2)?,
+                    route_id: row.get(3)?,
+                    step_id: row.get(4)?,
+                    sequence: row.get::<_, i64>(5)? as u64,
+                    state: row.get(6)?,
+                    detail: row.get(7)?,
+                })
+            })
+            .map_err(db)?;
+        rows.collect::<Result<Vec<_>, _>>().map_err(db)
     }
 }
 fn bind_definition(

@@ -61,6 +61,12 @@ pub struct RuntimeConfig {
     #[serde(default = "heartbeat_max_age")]
     pub heartbeat_max_age_ms: u64,
     pub routes: Vec<ReasoningRoute>,
+    /// Optionale betriebliche Prozessketten.
+    ///
+    /// Eine Kette verbindet Stufen mit Routen. Sie beschreibt den fachlichen
+    /// Ablauf als Artefakt, nicht als Sonderlogik im Host.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub processes: Vec<super::process::ProcessChain>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -191,6 +197,7 @@ impl RuntimeConfig {
             ));
         }
         super::dependencies::validate_routes(&self.routes)?;
+        super::process::validate_chains(&self.processes, &self.routes, host.schemas())?;
         let resources = self
             .routes
             .iter()
@@ -209,7 +216,14 @@ impl RuntimeConfig {
             ));
         }
         // Polling budgets may change. Task semantics and actual manifests may not.
-        Ok(json!({"runtime_id":self.runtime_id,"routes":self.routes,"manifests":manifests}))
+        // Ketten erscheinen nur in der Identität, wenn sie vorhanden sind.
+        // Eine Laufzeit ohne Ketten behält damit ihre bisherige Identität.
+        let mut identity =
+            json!({"runtime_id":self.runtime_id,"routes":self.routes,"manifests":manifests});
+        if !self.processes.is_empty() {
+            identity["processes"] = json!(self.processes);
+        }
+        Ok(identity)
     }
 }
 

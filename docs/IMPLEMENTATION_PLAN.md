@@ -113,6 +113,34 @@
 > `OPS-06` sowie die vollständige Abnahme von `TEST-12`. Nachweis:
 > [Zwischenbericht 28.11.2026](ZWISCHENBERICHT_2026-11-28_LEBENSFAEHIGKEIT.md).
 >
+> Vierzehnter Slice der Erweiterung: die betriebliche Prozesskette im
+> Adapterhost nach BIZ-04. Der zwölfte Slice hatte die Kette im Core
+> geschaffen, aber niemand führte sie: Ein Ereignis erzeugte weiterhin nur
+> einen Auftrag mit einem Vorschlag. Jetzt nimmt der Core ein Ereignis als
+> **belegte Anforderung** in einen Fall auf und leitet die Laufkennung aus
+> Fall und Vorlage ab; beide Fähigkeiten liegen in den vorhandenen Diensten
+> `CaseService` und `ProcessService`, es gibt keine zweite Fallverwaltung und
+> keine zweite Prozesslogik. Der Host führt die Kette als Betreiberangabe
+> (Stufen, Routen, Bedingungen) und besitzt keine fachlichen Abläufe. Eine
+> Stufe gilt erst als abgeschlossen, wenn ihre Belege die Bedingung tragen:
+> Die Belege sind die Vorschläge, der Nachweis, vorhandene Prüfberichte und
+> vorhandene Freigaben. Tragen sie nicht, ist das **kein Fehler des Laufs**:
+> Die Stufe bleibt offen, der Auftrag wird blockiert statt als fertig
+> gemeldet, und der Grund steht im Bericht und im Journal. Fehlende Belege
+> sind ein Wartezustand – bei jeder Runde wird die blockierte Stufe erneut
+> geprüft, sodass eine nachgelieferte menschliche Entscheidung die Kette ohne
+> neue Aufgabe fortsetzt. Ein Neustart erzeugt weder einen zweiten Fall noch
+> einen zweiten Lauf. Beim Nachweis der Slice-Tests trat ein Fehler der
+> Formalen Prüfung auf, der nicht dem Slice galt: Die bestellte Laufzeit der
+> Prüfung konnte länger sein als die zugesagte Antwortzeit des Anschlusses.
+> Der Host brach den Aufruf dann ab, und die Prüfung lieferte kein Ergebnis,
+> sondern einen Abbruch. Die bestellte Laufzeit wird jetzt an den Anschluss
+> angepasst, sodass die Prüfung ihre eigene Zeitüberschreitung als Befund
+> meldet. `BIZ-04` ist damit in der Grundlage umgesetzt; offen bleiben
+> `BIZ-03`, `BIZ-06`, `OPS-02`, `OPS-04`, `OPS-05`, `OPS-06` sowie die
+> vollständige Abnahme von `TEST-11` und `TEST-12`. Nachweis:
+> [Zwischenbericht 28.11.2026](ZWISCHENBERICHT_2026-11-28_BETRIEBSKETTE.md).
+>
 > Elfter Slice der Erweiterung: Organisationsmodell und epistemisches
 > Register nach BIZ-01 und BIZ-02. Der Core konnte Rollen, Ziele, Regeln,
 > Budgets, Fristen, Stakeholder, Risiken und Entscheidungsverantwortung

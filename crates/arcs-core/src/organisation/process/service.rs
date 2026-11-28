@@ -143,6 +143,30 @@ impl<'a> ProcessService<'a> {
         Ok(Some(records::parse_run(&artifact)?))
     }
 
+    /// Leitet die Laufkennung aus Fall und Vorlage ab.
+    ///
+    /// Die Ableitung bleibt im Core. Ein Host oder Werkzeug muss die Regel
+    /// nicht kennen, um denselben Lauf wiederzufinden: Fall und Vorlage
+    /// bestimmen ihn eindeutig.
+    pub fn run_id_for_case(template_id: &str, case_id: &str) -> String {
+        format!("run-{case_id}-{template_id}")
+    }
+
+    /// Startet den Lauf eines Falls, ohne die Laufkennung zu kennen.
+    ///
+    /// Der Aufruf ist idempotent: Ein vorhandener Lauf wird unverändert
+    /// zurückgegeben. Damit entsteht durch einen Neustart kein zweiter Lauf
+    /// und kein zweiter Fortschrittsnachweis.
+    pub fn open_run_for_case(
+        &self,
+        template_id: &str,
+        case_id: &str,
+        budget_id: Option<String>,
+    ) -> Result<ProcessRun, ProcessError> {
+        let run_id = Self::run_id_for_case(template_id, case_id);
+        self.open_run(template_id, &run_id, case_id, budget_id)
+    }
+
     /// Liest die vollständige Historie einer Prozessausführung.
     pub fn history(&self, run_id: &str) -> Result<Vec<ProcessRun>, ProcessError> {
         let artifacts = self

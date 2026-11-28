@@ -277,6 +277,20 @@ impl Host {
             .collect()
     }
 
+    /// Die zugesagte Antwortzeit einer externen Installation.
+    ///
+    /// Die Angabe stammt aus der Betreiberkonfiguration und begrenzt, wie
+    /// lange ein Aufruf an diese Installation laufen darf. Ein Werkzeug, das
+    /// länger braucht als der Anschluss erlaubt, wird abgebrochen, bevor es
+    /// ein Ergebnis liefern kann. Deshalb muss jede bestellte Laufzeit in
+    /// diese Grenze passen.
+    pub fn adapter_timeout_ms(&self, adapter_id: &arcs::adapters::AdapterId) -> Option<u64> {
+        self.adapters
+            .iter()
+            .find(|adapter| &adapter.config.grant.adapter_id == adapter_id)
+            .map(|adapter| adapter.config.timeout_ms)
+    }
+
     /// Katalog der angeschlossenen externen Installationen mit ihren vom
     /// Betreiber freigeschalteten Fähigkeiten. Kein Health- oder Wirkungsnachweis.
     pub fn adapter_catalog(&self) -> Vec<arcs::adapters::AdapterConnection> {

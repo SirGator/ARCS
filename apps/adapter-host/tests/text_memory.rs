@@ -126,13 +126,15 @@ fn lost_completion_replays_saved_text_context_without_rebuilding_a_deleted_index
     let (mut host, mut runtime) = f.open();
     host.store().clear_text_indexes().unwrap();
     memory::append(&host, "later-calibration", "project:p");
-    let count = host.store().len().unwrap();
+    // Der Herzschlag des Hosts ist kein Arbeitsartefakt: Er wächst mit der
+    // Zeit und würde die Aussage über das Ergebnis verfälschen.
+    let count = support::artifacts_without_liveness(&host);
     until(&mut host, &mut runtime, |runtime| {
         runtime.report(0).unwrap().ready_for_review == 2
     });
     assert_eq!(runtime.completed_after(0, 10).unwrap(), original);
     assert_eq!(memory::snapshots(&host)[0].version_id, record.version_id);
-    assert_eq!(host.store().len().unwrap(), count);
+    assert_eq!(support::artifacts_without_liveness(&host), count);
     assert_eq!(f.count("main", "attempts"), 1);
     let db = rusqlite::Connection::open(f.directory.join("core.sqlite")).unwrap();
     let exists: bool = db

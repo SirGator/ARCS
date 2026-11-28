@@ -220,13 +220,17 @@ impl TaskRuntime {
                     // Die Handlung wartet auf den Nachweis. Sie wirkt noch
                     // nicht, und der Wartezustand ist begrenzt.
                     task.state = GoalState::Verifying;
-                    task.detail = reason;
+                    task.detail = reason.clone();
                     task.wait_ticks += 1;
                     if task.wait_ticks >= config.max_wait_ticks {
                         task.state = GoalState::Blocked;
-                        task.detail =
-                            "the formal evidence did not arrive within the configured wait budget"
-                                .into();
+                        // Der Grund bleibt erhalten: Ohne ihn ist nicht
+                        // erkennbar, ob der Nachweis fehlt oder das Werkzeug
+                        // nicht verfügbar war.
+                        task.detail = format!(
+                            "the formal evidence did not arrive within the configured \
+                             wait budget: {reason}"
+                        );
                     }
                     return Ok(());
                 }

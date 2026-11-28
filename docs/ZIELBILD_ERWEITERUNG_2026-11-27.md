@@ -752,6 +752,32 @@ festzulegen; die nachstehenden Slices sind Empfehlungen, keine Zusicherung.
 > keinen Lauf. `TEST-11` ist damit nicht abgenommen. Nachweis:
 > [Zwischenbericht 28.11.2026](ZWISCHENBERICHT_2026-11-28_PROZESSKETTE.md).
 >
+> **Umsetzungsstand BIZ-04, zweiter Teil (28. November 2026):** Die Kette
+> wird jetzt geführt. Der Core nimmt ein Ereignis als belegte Anforderung in
+> einen Fall auf und leitet die Laufkennung aus Fall und Vorlage ab; beide
+> Fähigkeiten liegen in den vorhandenen Diensten, es gibt keine zweite
+> Fallverwaltung und keine zweite Prozesslogik. Der Adapterhost führt die
+> Kette als Betreiberangabe aus Stufen, Routen und Bedingungen und kennt
+> keinen fachlichen Ablauf. Eine Stufe gilt erst als abgeschlossen, wenn ihre
+> Belege die Bedingung tragen; Belege sind die Vorschläge, der Nachweis,
+> vorhandene Prüfberichte und vorhandene Freigaben. Tragen sie nicht, ist das
+> kein Fehler des Laufs: Die Stufe bleibt offen, der Auftrag wird blockiert
+> statt als fertig gemeldet, und der Grund steht im Bericht und im Journal.
+> Fehlende Belege sind ein Wartezustand – jede Runde prüft die blockierte
+> Stufe erneut, sodass eine nachgelieferte menschliche Entscheidung die Kette
+> ohne neue Aufgabe fortsetzt. Ein Neustart erzeugt weder einen zweiten Fall
+> noch einen zweiten Lauf. Beim Nachweis zeigte sich ein Fehler der Formalen
+> Prüfung: Die bestellte Laufzeit konnte länger sein als die zugesagte
+> Antwortzeit des Anschlusses, sodass der Host den Aufruf abbrach und die
+> Prüfung kein Ergebnis lieferte. Die bestellte Laufzeit wird jetzt an den
+> Anschluss angepasst; die Prüfung meldet ihre eigene Zeitüberschreitung als
+> Befund. `BIZ-04` ist damit in der Grundlage umgesetzt. `TEST-11` ist weiterhin
+> **nicht abgenommen**: Der unvollständige Kundenauftrag mit Hypothesen und
+> Rückfragen wird im Fallregister geführt, die Planung und Umsetzung als
+> Stufen einer Kette sind aber nicht mit den Ziel- und Planrouten verdrahtet.
+> Nachweis:
+> [Zwischenbericht 28.11.2026](ZWISCHENBERICHT_2026-11-28_BETRIEBSKETTE.md).
+>
 > **Umsetzungsstand BIZ-01 und BIZ-02 (28. November 2026):** Der Core
 > kannte weder Organisationsstruktur als Daten noch eine epistemische
 > Trennung von Anforderungen. Beides existiert jetzt im Kernmodul

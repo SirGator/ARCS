@@ -275,6 +275,72 @@ fn a_missing_formal_toolchain_keeps_the_goal_waiting_without_acting() {
     host.shutdown().unwrap();
 }
 
+/// Die bestellte Laufzeit muss in die zugesagte Antwortzeit passen.
+///
+/// Der Host bricht einen Aufruf ab, der die zugesagte Antwortzeit des
+/// Anschlusses überschreitet. Eine zu weite Bestellung würde den Abbruch
+/// auslösen und damit kein Ergebnis liefern: Die Prüfung bliebe ohne
+/// Ergebnis. Die Bestellung wird deshalb vor dem Aufruf angepasst.
+#[test]
+fn the_formal_request_fits_the_transport_deadline() {
+    let Some(lean) = lean_binary() else {
+        eprintln!("no Lean toolchain available");
+        return;
+    };
+    let fixture = Fixture::new(lean);
+    // Der Anschluss erlaubt nur eine kurze Antwortzeit, die bestellte
+    // Laufzeit der Konfiguration ist deutlich länger.
+    let mut host = fixture.read("host.json");
+    for adapter in host["adapters"].as_array_mut().unwrap() {
+        if adapter["program"]
+            .as_str()
+            .unwrap()
+            .ends_with("arcs-formal-check")
+        {
+            adapter["timeout_ms"] = json!(5000);
+        }
+    }
+    fixture.write("host.json", host);
+
+    let mut host = fixture.host();
+    let mut runtime = fixture.runtime(&host);
+    fixture.obligate(&mut runtime, &host, TRUE_STATEMENT, Some("fan-cycle"));
+
+    let request = until_request(&mut host, &mut runtime, OBLIGATION);
+    let budget = request.payload["max_runtime_ms"].as_u64().unwrap();
+    assert!(
+        budget < 5000,
+        "the requested runtime must fit the transport deadline: {request:?}"
+    );
+    host.shutdown().unwrap();
+}
+
+/// Wartet auf den Prüfauftrag einer Obligation.
+///
+/// Der Auftrag entsteht, bevor das Werkzeug gerufen wird. Er ist damit der
+/// Nachweis dafür, welche Laufzeit tatsächlich bestellt wurde.
+fn until_request(host: &mut Host, runtime: &mut TaskRuntime, name: &str) -> arcs::core::Artifact {
+    let deadline = Instant::now() + Duration::from_secs(60);
+    loop {
+        runtime.tick(host).unwrap();
+        let request = host
+            .store()
+            .current(
+                &arcs::core::SubjectId(format!("formal:check-request:{name}")),
+                &arcs::core::SchemaId("arcs.formal_check_request.v1".into()),
+            )
+            .unwrap();
+        if let Some(request) = request {
+            return request;
+        }
+        assert!(
+            Instant::now() < deadline,
+            "the formal check request was never prepared"
+        );
+        std::thread::sleep(Duration::from_millis(5));
+    }
+}
+
 #[test]
 fn a_disproved_obligation_blocks_the_goal() {
     let Some(lean) = lean_binary() else {

@@ -653,3 +653,75 @@ fn the_case_keeps_the_protection_level_of_its_evidence() {
 
     assert_eq!(current.classification, Classification::Internal);
 }
+
+#[test]
+fn an_event_becomes_an_evidenced_requirement_of_a_case() {
+    let store = store();
+    let schemas = schemas();
+    let service = cases(&store, &schemas);
+    let version = evidence(&store, &schemas, "beleg-7");
+
+    let current = service
+        .intake(
+            "fall-15",
+            "Kundenauftrag",
+            "req-1",
+            "Der Kunde meldet einen Fehler im Abruf.",
+            version.clone(),
+        )
+        .unwrap();
+
+    assert_eq!(current.state, CaseState::Ready);
+    assert_eq!(current.statements.len(), 1);
+    assert_eq!(current.statements[0].kind, StatementKind::Requirement);
+    assert_eq!(current.statements[0].evidence, vec![version]);
+    assert!(service.assess(&current).ready_for_planning);
+}
+
+#[test]
+fn an_intake_does_not_duplicate_the_case_or_its_statement() {
+    let store = store();
+    let schemas = schemas();
+    let version = evidence(&store, &schemas, "beleg-8");
+
+    let first = cases(&store, &schemas)
+        .intake(
+            "fall-16",
+            "Kundenauftrag",
+            "req-1",
+            "Fehler",
+            version.clone(),
+        )
+        .unwrap();
+    let versions = cases(&store, &schemas).history("fall-16").unwrap().len();
+    // Ein Neustart nimmt denselben Fall wieder auf.
+    let second = cases(&store, &schemas)
+        .intake("fall-16", "Kundenauftrag", "req-1", "Fehler", version)
+        .unwrap();
+
+    assert_eq!(first.version_id, second.version_id);
+    assert_eq!(second.statements.len(), 1);
+    assert_eq!(
+        cases(&store, &schemas).history("fall-16").unwrap().len(),
+        versions
+    );
+}
+
+#[test]
+fn an_event_without_evidence_does_not_confirm_a_requirement() {
+    let store = store();
+    let schemas = schemas();
+    let service = cases(&store, &schemas);
+
+    let error = service
+        .intake(
+            "fall-17",
+            "Kundenauftrag",
+            "req-1",
+            "Fehler",
+            VersionId("unbekannt:v1".into()),
+        )
+        .unwrap_err();
+    assert!(matches!(error, OrganisationError::UnknownArtifact(_)));
+    assert!(service.current("fall-17").unwrap().is_none());
+}

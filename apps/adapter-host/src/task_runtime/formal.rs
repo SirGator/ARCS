@@ -47,6 +47,16 @@ fn default_max_runtime_ms() -> u64 {
     120_000
 }
 
+/// Reserve für den Austausch mit dem Werkzeug.
+///
+/// Die zugesagte Antwortzeit des Anschlusses umfasst den ganzen Aufruf. Die
+/// Prüfung muss deshalb etwas früher fertig sein, damit ihr Ergebnis noch
+/// gelesen werden kann.
+const TRANSPORT_RESERVE_MS: u64 = 2_000;
+
+/// Kleinste Laufzeit, die eine formale Prüfung sinnvoll beanspruchen kann.
+const MIN_RUNTIME_MS: u64 = 1_000;
+
 /// Die Herkunft einer Annahme ist ohne Angabe eine gesetzte Annahme.
 fn default_assumption_origin() -> AssumptionOrigin {
     AssumptionOrigin::User
@@ -168,13 +178,14 @@ impl TaskRuntime {
         requirement: &FormalEvidenceRequirement,
         obligation: &VersionId,
     ) -> Result<Option<VersionId>, HostError> {
+        let max_runtime_ms = self.formal_runtime_budget(host, requirement);
         let request = FormalEvidenceService::new(
             host.schemas(),
             host.store(),
             &mut self.journal.ids,
             &SystemClock,
         )
-        .prepare_check(obligation, requirement.max_runtime_ms)
+        .prepare_check(obligation, max_runtime_ms)
         .map_err(formal_error)?;
         // Ein nicht verfügbares Werkzeug ist kein Fehler der Handlung: Die
         // Prüfung wartet dann, bis sie erneut angefordert wird. Erst eine
@@ -204,6 +215,26 @@ impl TaskRuntime {
         let toolchain = self.formal_toolchain(host, &requirement.capability)?;
         let report = self.record_formal_outcome(host, &outcome.version_id, toolchain)?;
         Ok(Some(report))
+    }
+
+    /// Die Laufzeit, die eine formale Prüfung tatsächlich beanspruchen darf.
+    ///
+    /// Die bestellte Laufzeit des Betreibers kann nicht länger sein als der
+    /// Anschluss erlaubt: Der Host bricht einen Aufruf ab, der die zugesagte
+    /// Antwortzeit überschreitet, und ein abgebrochener Aufruf liefert kein
+    /// Ergebnis, sondern einen Abbruch. Die Grenze wird deshalb vor der
+    /// Bestellung angepasst. Die Prüfung selbst meldet dann eine
+    /// Zeitüberschreitung als Befund – das ist ein Nachweis, kein Fehler.
+    fn formal_runtime_budget(&self, host: &Host, requirement: &FormalEvidenceRequirement) -> u64 {
+        let requested = requirement.max_runtime_ms;
+        let Some(timeout) = host.adapter_timeout_ms(&requirement.capability.adapter_id) else {
+            return requested;
+        };
+        // Der Anschluss braucht eine kleine Reserve für den Austausch selbst.
+        let usable = timeout
+            .saturating_sub(TRANSPORT_RESERVE_MS)
+            .max(MIN_RUNTIME_MS);
+        requested.min(usable)
     }
 
     /// Der Befund zum geforderten formalen Nachweis.

@@ -258,7 +258,7 @@ fn a_restarted_instance_takes_the_next_epoch() {
 #[test]
 fn the_monitor_reports_the_liveness_of_the_instance() {
     let fixture = Fixture::new();
-    let mut monitor = monitoring::Monitor::start(&fixture.directory);
+    let monitor = monitoring::Monitor::start(&fixture.directory);
     let snapshot = monitor
         .until(|event| event["event"] == "snapshot" && event["liveness"]["liveness"] == "alive");
     assert_eq!(snapshot["liveness"]["host_id"], "liveness-runtime");
