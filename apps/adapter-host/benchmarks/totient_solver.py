@@ -10,7 +10,7 @@ TASK = "arcs.task.totient.v1"
 CANDIDATE = "arcs.solution_candidate.totient.v1"
 
 
-def solve(invocation, ready, gate):
+def solve(invocation, ready, gate, sample_cpu):
     item = next(i for i in invocation["context"] if i["schema_id"] == TASK)
     n = item["payload"]["base"] + invocation["constraints"]["offset"]
     if not 1 <= n <= invocation["budget"]["max_iterations"]:
@@ -27,9 +27,22 @@ def solve(invocation, ready, gate):
 
     start = time.monotonic_ns()
     cpu_start = time.process_time_ns()
-    count = sum(math.gcd(i, n) == 1 for i in range(1, n + 1))
+    if sample_cpu:
+        count, samples = 0, []
+        block = 2048
+        for first in range(1, n + 1, block):
+            count += sum(math.gcd(i, n) == 1 for i in range(first, min(first + block, n + 1)))
+            if first == 1:
+                ready.with_suffix(".computing").touch(exist_ok=False)
+            # Bracket the process clock so its reading can be placed inside a remote CLI window.
+            samples.append((time.monotonic_ns(), time.process_time_ns(), time.monotonic_ns()))
+    else:
+        count = sum(math.gcd(i, n) == 1 for i in range(1, n + 1))
     cpu_ns = time.process_time_ns() - cpu_start
     stop = time.monotonic_ns()
+    if sample_cpu:
+        with ready.with_suffix(".samples").open("x") as output:
+            json.dump(samples, output)
     return {
         "type": "reasoning_result_v2",
         "response": {
@@ -47,7 +60,8 @@ def solve(invocation, ready, gate):
 
 
 def main():
-    adapter_id, marker, barrier = sys.argv[1:]
+    adapter_id, marker, barrier = sys.argv[1:4]
+    sample_cpu = sys.argv[4:] == ["--sample-cpu"]
     for line in sys.stdin:
         packet = json.loads(line)
         message = packet["message"]
@@ -58,7 +72,7 @@ def main():
                                   "contract": {"kind": "reason", "emits": [CANDIDATE]}}],
             }}
         elif message["type"] == "reason_v2":
-            reply = solve(message["invocation"], Path(marker), Path(barrier))
+            reply = solve(message["invocation"], Path(marker), Path(barrier), sample_cpu)
         elif message["type"] == "shutdown":
             reply = {"type": "bye"}
         else:
