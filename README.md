@@ -686,6 +686,7 @@ speist interaktive und Hintergrundaufträge nach und öffnet anschließend
 denselben Store erneut. Der Lauf prüft die Ergebnisse am unabhängigen
 Rechenverfahren und zählt die tatsächlichen Adapteraufrufe.
 [Workflow für Runtime-Benchmarks](.github/workflows/runtime-benchmarks.yml)
+und [Mischlastvergleich mit Messdaten](docs/ZWISCHENBERICHT_2026-12-10_MISCHLAST.md).
 
 ```bash
 cargo build --locked --release --bins -p arcs-host -p arcs-json-input -p arcs-example-reasoner

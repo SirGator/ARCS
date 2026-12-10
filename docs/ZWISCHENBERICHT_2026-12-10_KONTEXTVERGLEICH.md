@@ -236,6 +236,8 @@ cargo test --locked -p arcs-host --test task_priorities
 ## Reichweite
 
 Der Vergleich deckt wartende Prüfentscheidungen, eine interaktive CPU-Route
-und parallele CPU-Solver einschließlich Statusabfragen unter Last ab. Für TEST-12 stehen
-unter anderem längerfristige Messungen bei anhaltender Mischlast und voller
-Eingangsqueue sowie Messungen von VRAM, Modelltoken und Kosten aus.
+und parallele CPU-Solver einschließlich Statusabfragen unter Last ab.
+Ein weiterer Versuch füllt die Aufnahmekapazität und speist beide
+Prioritätsklassen über mehrere Wellen nach. Langzeitmessungen sowie
+Messungen von VRAM, Modelltoken und Kosten stehen für TEST-12 noch aus.
+[Mischlast, Prioritäten und Neustart](ZWISCHENBERICHT_2026-12-10_MISCHLAST.md)

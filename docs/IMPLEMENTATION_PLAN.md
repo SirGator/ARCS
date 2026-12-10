@@ -192,6 +192,10 @@
 > Reasoner ist die Verzögerung durch bereits beendete Hintergrundworker
 > behoben und mit einem gewichteten Scheduler sowie zwei Journalen geprüft.
 > [Versuchsaufbau und Messwerte](ZWISCHENBERICHT_2026-12-10_KONTEXTVERGLEICH.md).
+> Ein früher CI-Benchmark füllt die Queue und vergleicht dieselben
+> Eingaben bei gewichteter und gleicher Priorität. Der lokale Nachweis
+> umfasst drei Laufpaare und 300 geprüfte Aufträge einschließlich Neustart.
+> [Mischlast, Konkurrenzbeobachtungen und Wartezeiten](ZWISCHENBERICHT_2026-12-10_MISCHLAST.md).
 >
 > Elfter Slice der Erweiterung: Organisationsmodell und epistemisches
 > Register nach BIZ-01 und BIZ-02. Der Core konnte Rollen, Ziele, Regeln,
