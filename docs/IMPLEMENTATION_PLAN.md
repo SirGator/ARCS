@@ -205,8 +205,11 @@
 > Für Ereignisaufgaben prüft die CI den Wiederanlauf einer vollständig
 > belegten Queue. Ein unpassendes Signal muss alle ursprünglichen
 > Aktivierungen intakt lassen. Zwei passende Signale wecken anschließend
-> getrennte Gruppen bis zum überprüften CPU-Ergebnis.
-> [Ablauf und Messgrößen](ZWISCHENBERICHT_2026-12-10_EREIGNISWARTEN.md).
+> getrennte Gruppen bis zum überprüften CPU-Ergebnis. Ein partieller
+> Journalindex begrenzt die Suche auf ausstehende Aufgaben mit offenem
+> Ereignisbeleg. Der Release-Vergleich umfasst 240 Aufträge und einen
+> separaten Upgradeversuch mit 16 wartenden Aufträgen aus dem früheren Host.
+> [Ablauf, SQLite-Abfragekosten und gemessene Laufzeiten](ZWISCHENBERICHT_2026-12-10_EREIGNISWARTEN.md).
 >
 > Elfter Slice der Erweiterung: Organisationsmodell und epistemisches
 > Register nach BIZ-01 und BIZ-02. Der Core konnte Rollen, Ziele, Regeln,
