@@ -78,6 +78,7 @@ beim Öffnen vorhandener Journale ihre bisherige Bedeutung.
 | Verbrauch der Runtime zuordnen | Codex, Ressourcenmessung im Core und Adapterhost | Gleiche Tasknummer in zwei Runtimes, Altdaten, Schutz des Zählerstands und gespeicherter Messbeleg |
 | Task- und Dienstverbrauch gemeinsam buchen | Codex, `ResourceMeter::record_task_and_service` und Ressourcenmeldungen des Hosts | Fehler beim zweiten Schreiben, konkurrierende Tasks, Summen und Versionskennungen nach Neustart |
 | Kumulatives Reasoning-Budget durchsetzen | Codex, Routenkonfiguration, Dispatch und Journal | Budgetreservierung vor externem Aufruf und vor der Bewertung einer Goal-Wirkung |
+| Angerechnete Mengen in der Taskqueue zeigen | Codex, `task_runtime/queue.rs` und Journal | Gemeinsame Summenabfrage mit der Zulassung, unveränderte Anzeige nach Neustart und getrennte Plankinder |
 | Aufgabenbudget unabhängig prüfen | Codex, `tests/task_work_budget.rs` | Getrennte Aufgaben, Planvorlagen, Fehlversuche, ausstehende Bestätigung beim Neustart und Zustellung an den Adapter |
 | CLI und Belegversionen integrieren | Codex, CLI, Host- und Core-Tests | Gast und berechtigte Rolle am laufenden Host, vier gleichzeitige Anfragen und engere Folgesicht |
 

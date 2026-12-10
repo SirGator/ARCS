@@ -102,6 +102,13 @@ Eine weitere Anfrage muss dann in das verbleibende Budget passen. Fristen einsch
 `max_lifetime_ms`. Für `max_cost_micros` akzeptiert der Host bis zur
 Anbindung einer Preisquelle ausschließlich den Wert `0`.
 
+In der Betreiber-Warteschlange zeigt `tasks[].task_budget` für jede begrenzte
+Dimension das Limit (`limit`) und den angerechneten Betrag (`charged`). Darin
+sind offene Reservierungen enthalten. Beispielsweise bedeutet
+`"output_tokens":{"limit":2000,"charged":800}`, dass für einen neuen Versuch
+noch 1 200 Ausgabetoken verfügbar sind. Der Wert kann nach Eingang einer
+Messung sinken. Das Feld erscheint bei Aufgaben mit explizitem Budget.
+
 ## Konfigurationsformat
 
 ```json

@@ -1,11 +1,14 @@
 use arcs::core::VersionId;
+use arcs::runtime::work_context::WorkBudget;
 use rusqlite::{Connection, Row, Transaction, params};
 
 use super::{Journal, active, db, suspension::PAUSED};
 use crate::HostError;
 use crate::task_runtime::{
     config::invalid,
-    queue::{TaskQueuePage, TaskQueueQuery, TaskQueueRow, TaskQueueScope, TaskWait},
+    queue::{
+        TaskBudgetReport, TaskQueuePage, TaskQueueQuery, TaskQueueRow, TaskQueueScope, TaskWait,
+    },
 };
 
 impl Journal {
@@ -48,6 +51,29 @@ impl Journal {
             .collect::<Vec<_>>();
         sequences.reverse();
         Ok(sequences)
+    }
+
+    pub(in crate::task_runtime) fn queue_plan_template(
+        &self,
+        sequence: u64,
+    ) -> Result<(String, String), HostError> {
+        self.connection
+            .query_row(
+                "SELECT j.route_id, s.template_id FROM runtime_plan_steps s
+             JOIN runtime_jobs j ON j.sequence=s.parent_sequence WHERE s.sequence=?1",
+                [sequence as i64],
+                |row| Ok((row.get(0)?, row.get(1)?)),
+            )
+            .map_err(db)
+    }
+
+    pub(in crate::task_runtime) fn queue_task_budget(
+        &self,
+        sequence: u64,
+        limit: WorkBudget,
+    ) -> Result<TaskBudgetReport, HostError> {
+        let charges = super::reasoning::task_charges(&self.connection, sequence)?;
+        Ok(TaskBudgetReport::from_charges(sequence, limit, charges))
     }
 
     pub(in crate::task_runtime) fn task_queue(
@@ -188,6 +214,7 @@ fn read_task(row: &Row<'_>) -> rusqlite::Result<TaskQueueRow> {
         deadline_unix_ms: optional_sequence(8)?,
         parent_plan_sequence: optional_sequence(9)?,
         reasoning_budget: None,
+        task_budget: None,
         series_sequence: optional_sequence(10)?,
         control_revision: row.get::<_, i64>(11)? as u64,
         locally_paused: row.get(12)?,
