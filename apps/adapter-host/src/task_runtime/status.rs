@@ -13,9 +13,13 @@
 //! Zweck. Was der Fragende nicht sehen darf, erscheint nicht — auch nicht
 //! als Platzhalter, als Zähler oder als Grund.
 
-use arcs::core::Classification;
+use std::path::Path;
+
+use crate::config::PreparedConfig;
+use arcs::core::{Classification, SchemaRegistry};
 use arcs::runtime::release::{InformationRelease, ReleaseAuthority, ReleaseQuery, ReleaseService};
 use arcs::runtime::work_context::AuthorityScope;
+use arcs::store::SqliteArtifactStore;
 use serde::{Deserialize, Serialize};
 
 use crate::{Host, HostError};
@@ -84,11 +88,30 @@ impl From<InformationRelease> for StatusReport {
 }
 
 impl StatusCommand {
+    /// Fragt den konfigurierten Core ab. Auch bei laufendem Host genügt eine
+    /// eigene Store-Verbindung für die Sicht und ihren Freigabebeleg.
+    pub fn apply_to_config(self, path: &Path) -> Result<StatusReport, HostError> {
+        let config = PreparedConfig::load(path)?;
+        let store = config.open_store()?;
+        store
+            .bind_schemas(&config.schemas)
+            .map_err(HostError::Store)?;
+        self.release(&config.schemas, &store)
+    }
+
     /// Beantwortet die Anfrage aus dem Core.
     ///
     /// Der Aufruf schreibt einen Beleg: Auch eine Sicht ohne Inhalt ist ein
     /// nachvollziehbarer Vorgang.
     pub fn apply(self, host: &Host) -> Result<StatusReport, HostError> {
+        self.release(host.schemas(), host.store())
+    }
+
+    fn release(
+        self,
+        schemas: &SchemaRegistry,
+        store: &SqliteArtifactStore,
+    ) -> Result<StatusReport, HostError> {
         let query = ReleaseQuery {
             authority: ReleaseAuthority {
                 requester: self.requester,
@@ -103,7 +126,7 @@ impl StatusCommand {
             runtime_id: self.runtime_id,
             limit: self.limit.unwrap_or(64),
         };
-        let release = ReleaseService::new(host.schemas(), host.store(), &arcs::core::SystemClock)
+        let release = ReleaseService::new(schemas, store, &arcs::core::SystemClock)
             .release(&query)
             .map_err(status_error)?;
         Ok(StatusReport::from(release))

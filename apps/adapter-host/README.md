@@ -33,6 +33,34 @@ Lüfter-Konfigurationen haben auch getrennte Adapter-Datenbanken. `var/` wird
 von Git ignoriert. Adapter-Binaries müssen vorher gebaut oder bereitgestellt
 werden; der produktive Host baut und installiert keine Programme.
 
+## Arbeitsstände abfragen
+
+Die vertrauenswürdige Betreiberanwendung legt Rolle, Fähigkeiten, Schutzgrenze
+und Zweck für die anfragende Person fest. Für eine Aufgabe der Beispielroute
+`nearest-solver` kann sie folgende Anfrage als `status.json` speichern.
+
+```json
+{
+  "requester": "operator-1",
+  "role_id": "nearest-solver",
+  "capabilities": ["example.solver/solution.propose"],
+  "max_classification": "internal",
+  "purpose": "arbeitsstand",
+  "runtime_id": "nearest-tasks"
+}
+```
+
+```bash
+./target/debug/arcs-host --config apps/adapter-host/config/roles/host.json --status-command status.json
+```
+
+Der Befehl öffnet den konfigurierten Core-Store und funktioniert auch während
+der Host Aufgaben bearbeitet. Das JSON-Feld `status` enthält die freigegebenen
+Arbeitsstände in `entries`, die zugehörigen Verbrauchsmessungen in `estimates`
+und die gespeicherte `receipt_version_id`. Eine Anfrage ohne sichtbare Arbeit
+liefert leere Listen und einen Beleg. Das optionale Feld `runtime_id` in der
+Anfrage begrenzt die Sicht auf eine Runtime.
+
 ## Konfigurationsformat
 
 ```json

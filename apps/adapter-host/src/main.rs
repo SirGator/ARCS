@@ -16,7 +16,7 @@ use arcs_host::task_runtime::task_output::TaskOutputCommand;
 use arcs_host::task_runtime::{RuntimeConfig, TaskRuntime};
 use serde::Deserialize;
 
-const USAGE: &str = "usage: arcs-host --config <host.json> [--list-adapters | --find-capabilities <query.json> | --reasoning-attempts <query.json> | --memory-command <command.json> | [--monitor --stop-file <path> [--control-stdin]] [--runtime <runtime.json>] [--ticks <count>] [--stop-file <path>] | --runtime <runtime.json> [--goal-command <command.json> | --plan-command <command.json> | --task-command <command.json> | --series-command <command.json> | --output-command <command.json> | --task-output-command <command.json> | --secret-command <command.json> | --status-command <command.json>]]";
+const USAGE: &str = "usage: arcs-host --config <host.json> [--list-adapters | --find-capabilities <query.json> | --reasoning-attempts <query.json> | --memory-command <command.json> | [--runtime <runtime.json>] --status-command <command.json> | [--monitor --stop-file <path> [--control-stdin]] [--runtime <runtime.json>] [--ticks <count>] [--stop-file <path>] | --runtime <runtime.json> [--goal-command <command.json> | --plan-command <command.json> | --task-command <command.json> | --series-command <command.json> | --output-command <command.json> | --task-output-command <command.json> | --secret-command <command.json>]]";
 
 fn read_control_command<T: serde::de::DeserializeOwned>(
     path: PathBuf,
@@ -238,7 +238,7 @@ fn run() -> Result<(), String> {
         .transpose()?;
     if runtime_commands > 1
         || runtime_commands > 0
-            && (runtime.is_none()
+            && ((runtime.is_none() && status_command.is_none())
                 || list_adapters
                 || monitor
                 || ticks.is_some()
@@ -303,6 +303,17 @@ fn run() -> Result<(), String> {
         .map(RuntimeConfig::load)
         .transpose()
         .map_err(|e| e.to_string())?;
+    if let Some(command) = status_command {
+        let report = command
+            .apply_to_config(&config)
+            .map_err(|e| e.to_string())?;
+        let response = serde_json::json!({ "status": report });
+        println!(
+            "{}",
+            serde_json::to_string_pretty(&response).map_err(|e| e.to_string())?
+        );
+        return Ok(());
+    }
     let mut host = Host::open(config).map_err(|e| e.to_string())?;
     if monitor {
         let control = control_stdin
@@ -354,8 +365,7 @@ fn run() -> Result<(), String> {
             .or_else(|| output_command.map(OperatorCommand::Output))
             .or_else(|| task_output_command.map(OperatorCommand::TaskOutput))
             .or_else(|| effect_command.map(OperatorCommand::Effect))
-            .or_else(|| secret_command.map(OperatorCommand::Secret))
-            .or_else(|| status_command.map(OperatorCommand::Status));
+            .or_else(|| secret_command.map(OperatorCommand::Secret));
         let (report, receipt) = if let Some(command) = command {
             let receipt = command
                 .apply(&mut runtime, &mut host)
@@ -414,10 +424,6 @@ fn run() -> Result<(), String> {
                 Some(CommandReceipt::Secret(secret)) => {
                     value["secret"] =
                         serde_json::to_value(secret).expect("secret receipt serialization")
-                }
-                Some(CommandReceipt::Status(status)) => {
-                    value["status"] =
-                        serde_json::to_value(status).expect("status receipt serialization")
                 }
                 _ => {}
             }

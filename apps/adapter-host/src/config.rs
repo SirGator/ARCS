@@ -209,6 +209,16 @@ fn identifier(value: &str, maximum: usize) -> bool {
 }
 
 impl PreparedConfig {
+    pub(crate) fn open_store(&self) -> Result<arcs::store::SqliteArtifactStore, HostError> {
+        if let Some(parent) = self.database.parent() {
+            std::fs::create_dir_all(parent).map_err(|source| HostError::Io {
+                path: parent.into(),
+                source,
+            })?;
+        }
+        arcs::store::SqliteArtifactStore::open(&self.database).map_err(HostError::Store)
+    }
+
     /// Dateien und statische Konfiguration vor Datenbank und Childs prüfen.
     pub fn load(path: &Path) -> Result<Self, HostError> {
         let path = path.canonicalize().map_err(|source| HostError::Io {

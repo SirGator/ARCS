@@ -399,3 +399,58 @@ fn a_failed_task_is_reported_as_blocked_while_the_instance_keeps_serving() {
     assert_eq!(runtime.report(0).unwrap().pending_jobs, 0);
     host.shutdown().unwrap();
 }
+
+#[test]
+fn cli_releases_only_the_requested_status_while_the_runtime_owns_its_journal() {
+    let fixture = Fixture::new();
+    fixture.peer("company", "gate", false);
+    fixture.route("company", "company");
+    fixture.peer("personal", "normal", false);
+    fixture.route("personal", "personal");
+    let (mut host, mut runtime) = fixture.open();
+    until(&mut host, &mut runtime, |runtime| {
+        fixture.started("company") && runtime.report(0).unwrap().ready_for_review == 1
+    });
+
+    let cli = |request, with_runtime| {
+        fixture.write("status.json", serde_json::to_value(request).unwrap());
+        let mut cli = std::process::Command::new(env!("CARGO_BIN_EXE_arcs-host"));
+        cli.current_dir(&fixture.directory)
+            .args(["--config", "host.json"]);
+        if with_runtime {
+            cli.args(["--runtime", "runtime.json"]);
+        }
+        let output = cli
+            .args(["--status-command", "status.json"])
+            .output()
+            .unwrap();
+        assert!(
+            output.status.success(),
+            "{}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        let response: Value = serde_json::from_slice(&output.stdout).unwrap();
+        assert_eq!(response.as_object().unwrap().len(), 1);
+        response["status"].clone()
+    };
+
+    let guest = cli(foreign("stand"), true);
+    assert_eq!(guest["entries"], serde_json::json!([]));
+    assert_eq!(guest["estimates"], serde_json::json!([]));
+    let own = cli(personal("stand"), false);
+    assert_eq!(own["entries"].as_array().unwrap().len(), 1);
+    assert_eq!(own["entries"][0]["route_id"], "personal");
+    assert_eq!(fixture.count("company", "attempts"), 1);
+
+    fixture.release("company");
+    until(&mut host, &mut runtime, |runtime| {
+        runtime.report(0).unwrap().ready_for_review == 2
+    });
+    host.shutdown().unwrap();
+    drop(runtime);
+    drop(host);
+
+    let reopened = cli(personal("stand"), true);
+    assert_eq!(reopened["entries"], own["entries"]);
+    assert_ne!(reopened["receipt_version_id"], own["receipt_version_id"]);
+}

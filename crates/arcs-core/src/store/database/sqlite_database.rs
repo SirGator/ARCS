@@ -362,7 +362,7 @@ impl SqliteArtifactStore {
     ///
     /// Eine schon persistierte ID darf nur mit demselben Dokument erneut
     /// gebunden werden. Schema-Evolution benötigt deshalb immer eine neue ID.
-    pub(crate) fn bind_schemas(&self, registry: &SchemaRegistry) -> Result<(), StoreError> {
+    pub fn bind_schemas(&self, registry: &SchemaRegistry) -> Result<(), StoreError> {
         let transaction = self.connection.unchecked_transaction()?;
         for schema in registry.definitions() {
             let canonical = serde_json::to_string(&schema.document)?;

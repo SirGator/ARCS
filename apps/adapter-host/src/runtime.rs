@@ -375,13 +375,7 @@ impl Host {
     /// konfigurierten Prozesse. Führt noch keine Datenabfrage oder Action aus.
     pub fn open(config_path: impl AsRef<Path>) -> Result<Self, HostError> {
         let config = PreparedConfig::load(config_path.as_ref())?;
-        if let Some(parent) = config.database.parent() {
-            std::fs::create_dir_all(parent).map_err(|source| HostError::Io {
-                path: parent.into(),
-                source,
-            })?;
-        }
-        let store = SqliteArtifactStore::open(&config.database).map_err(HostError::Store)?;
+        let store = config.open_store()?;
         let secrets = match &config.secret_vault {
             Some(path) => {
                 if let Some(parent) = path.parent() {
