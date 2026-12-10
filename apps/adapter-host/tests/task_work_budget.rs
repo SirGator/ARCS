@@ -402,3 +402,115 @@ fn restart_settles_original_latency_only_when_the_terminal_invocation_binds_the_
         host.shutdown().unwrap();
     }
 }
+
+#[test]
+fn legacy_reservations_keep_their_attempt_order_through_upgrade_and_replay() {
+    let f = parallel_support::Fixture::new();
+    f.peer("nearest", "gate", false);
+    for route in ["immediate", "later"] {
+        f.route(route, "nearest");
+    }
+    let peer = f.directory.join("peer.py");
+    let source = std::fs::read_to_string(&peer).unwrap();
+    std::fs::write(
+        &peer,
+        source.replace("'output_tokens':None", "'output_tokens':3"),
+    )
+    .unwrap();
+    let mut grant = f.read("nearest-grant.json");
+    grant["reasoning_limits_v2"]["resources"]["max_output_tokens"] = json!(8);
+    f.write("nearest-grant.json", grant);
+    let mut config = f.read("runtime.json");
+    for route in config["routes"].as_array_mut().unwrap() {
+        route["budget"]["max_output_tokens"] = json!(8);
+        route["task_budget"] =
+            json!({"max_model_calls":2,"max_tokens":16,"max_wall_clock_ms":20000});
+    }
+    config["routes"][1]["activation"] = json!({"kind":"at_time","unix_ms":5000});
+    f.write("runtime.json", config);
+
+    // Interrupt the first physical call. The same request will reserve a second attempt.
+    let (mut host, mut runtime) = f.open();
+    until(&mut host, &mut runtime, 1000, |_, _| f.started("nearest"));
+    host.shutdown().unwrap();
+    drop(runtime);
+    drop(host);
+    f.release("nearest");
+
+    let (mut host, mut runtime) = f.open();
+    let journal = rusqlite::Connection::open(f.directory.join("runtime.sqlite")).unwrap();
+    journal.execute_batch(
+        "CREATE TRIGGER interrupt_settlement BEFORE UPDATE OF time_charge ON runtime_task_budget_reservations
+         BEGIN SELECT RAISE(ABORT, 'stop after retried call'); END;"
+    ).unwrap();
+    support::wait_for_interrupted_checkpoint(|| runtime.tick_at(&mut host, 1000));
+    assert_eq!(f.count("nearest", "attempts"), 2);
+    let attempts = plans::artifacts(&host, arcs::reasoning::attempts::SCHEMA);
+    assert_eq!(attempts.len(), 1);
+    let latency = attempts[0].payload["host_completion_latency_ms"]
+        .as_i64()
+        .unwrap();
+    assert!(latency < 10000);
+    host.shutdown().unwrap();
+    drop(runtime);
+    drop(host);
+
+    // Reconstruct the released ledger schema with non-contiguous implicit IDs.
+    journal.execute_batch(
+        "BEGIN;
+         DROP TRIGGER interrupt_settlement;
+         ALTER TABLE runtime_task_budget_reservations RENAME TO new_ledger;
+         CREATE TABLE runtime_task_budget_reservations(
+             request_id TEXT NOT NULL REFERENCES runtime_reasoning_requests(request_id),
+             retry_after TEXT NOT NULL, token_charge INTEGER NOT NULL CHECK(token_charge>=0),
+             time_charge INTEGER NOT NULL CHECK(time_charge>=0), PRIMARY KEY(request_id,retry_after));
+         INSERT INTO runtime_task_budget_reservations(rowid,request_id,retry_after,token_charge,time_charge)
+             SELECT reservation_id*10+7,request_id,retry_after,token_charge,time_charge FROM new_ledger ORDER BY reservation_id DESC;
+         DROP TABLE new_ledger;
+         COMMIT;"
+    ).unwrap();
+    let ledger = || {
+        journal.prepare(
+            "SELECT rowid,request_id,retry_after,token_charge,time_charge FROM runtime_task_budget_reservations ORDER BY rowid"
+        ).unwrap().query_map([], |row| Ok((
+            row.get::<_, i64>(0)?, row.get::<_, String>(1)?, row.get::<_, String>(2)?,
+            row.get::<_, i64>(3)?, row.get::<_, i64>(4)?
+        ))).unwrap().collect::<Result<Vec<_>, _>>().unwrap()
+    };
+    let mut expected = ledger();
+    assert_eq!(expected.len(), 2);
+    assert_eq!((expected[0].0, expected[1].0), (17, 27));
+    assert_eq!(expected[0].1, expected[1].1);
+    assert!(expected[0].2.is_empty());
+    assert!(!expected[1].2.is_empty());
+    assert!(expected.iter().all(|row| (row.3, row.4) == (8, 10000)));
+
+    let (mut host, mut runtime) = f.open();
+    assert_eq!(ledger(), expected);
+    let stable_ids: i64 = journal
+        .query_row(
+            "SELECT count(*) FROM runtime_task_budget_reservations WHERE reservation_id IN (17,27)",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap();
+    assert_eq!(stable_ids, 2);
+    until(&mut host, &mut runtime, 2000, |_, r| {
+        r.report(0).unwrap().ready_for_review == 1
+    });
+    expected[1].3 = 3;
+    expected[1].4 = latency;
+    assert_eq!(ledger(), expected);
+    assert_eq!(f.count("nearest", "attempts"), 2);
+
+    until(&mut host, &mut runtime, 5000, |_, r| {
+        r.report(0).unwrap().ready_for_review == 2
+    });
+    let rows = ledger();
+    assert_eq!(rows.len(), 3);
+    assert_eq!(rows[..2], expected);
+    assert!(rows[2].0 > expected[1].0);
+    assert_ne!(rows[2].1, expected[1].1);
+    assert_eq!(f.count("nearest", "attempts"), 3);
+    host.shutdown().unwrap();
+}

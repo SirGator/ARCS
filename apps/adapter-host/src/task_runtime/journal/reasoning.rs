@@ -9,13 +9,48 @@ use rusqlite::{Connection, OptionalExtension, params};
 use std::collections::HashSet;
 
 pub(super) fn initialize(connection: &Connection) -> Result<(), HostError> {
-    connection.execute_batch("CREATE TABLE IF NOT EXISTS runtime_reasoning_requests(request_id TEXT PRIMARY KEY,sequence INTEGER NOT NULL REFERENCES runtime_jobs(sequence));
-        CREATE INDEX IF NOT EXISTS runtime_task_reasoning ON runtime_reasoning_requests(sequence);
-        CREATE TABLE IF NOT EXISTS runtime_task_budget_reservations(
+    let tx = connection.unchecked_transaction().map_err(db)?;
+    tx.execute_batch(
+        "CREATE TABLE IF NOT EXISTS runtime_reasoning_requests(
+            request_id TEXT PRIMARY KEY,sequence INTEGER NOT NULL REFERENCES runtime_jobs(sequence));
+         CREATE INDEX IF NOT EXISTS runtime_task_reasoning ON runtime_reasoning_requests(sequence);
+         CREATE TABLE IF NOT EXISTS runtime_recovery_bindings(
+            sequence INTEGER PRIMARY KEY REFERENCES runtime_jobs(sequence),definition_version TEXT NOT NULL);",
+    ).map_err(db)?;
+    // Die erste Ledger-Version ordnete Versuche nach ihrer SQLite-rowid.
+    // Diese Reihenfolge wird beim Upgrade als stabiler Primärschlüssel übernommen.
+    let old_ledger: bool = tx
+        .query_row(
+            "SELECT COUNT(*)>0 AND COUNT(*) FILTER(WHERE name='reservation_id')=0
+         FROM pragma_table_info('runtime_task_budget_reservations')",
+            [],
+            |row| row.get(0),
+        )
+        .map_err(db)?;
+    if old_ledger {
+        tx.execute_batch(
+            "ALTER TABLE runtime_task_budget_reservations RENAME TO runtime_task_budget_reservations_legacy"
+        ).map_err(db)?;
+    }
+    tx.execute_batch(
+        "CREATE TABLE IF NOT EXISTS runtime_task_budget_reservations(
+            reservation_id INTEGER PRIMARY KEY,
             request_id TEXT NOT NULL REFERENCES runtime_reasoning_requests(request_id),
-            retry_after TEXT NOT NULL, token_charge INTEGER NOT NULL CHECK(token_charge>=0), time_charge INTEGER NOT NULL CHECK(time_charge>=0),
-            PRIMARY KEY(request_id,retry_after));
-        CREATE TABLE IF NOT EXISTS runtime_recovery_bindings(sequence INTEGER PRIMARY KEY REFERENCES runtime_jobs(sequence),definition_version TEXT NOT NULL);").map_err(db)
+            retry_after TEXT NOT NULL, token_charge INTEGER NOT NULL CHECK(token_charge>=0),
+            time_charge INTEGER NOT NULL CHECK(time_charge>=0), UNIQUE(request_id,retry_after));",
+    )
+    .map_err(db)?;
+    if old_ledger {
+        tx.execute_batch(
+            "INSERT INTO runtime_task_budget_reservations(
+                 reservation_id,request_id,retry_after,token_charge,time_charge)
+             SELECT rowid,request_id,retry_after,token_charge,time_charge
+             FROM runtime_task_budget_reservations_legacy;
+             DROP TABLE runtime_task_budget_reservations_legacy;",
+        )
+        .map_err(db)?;
+    }
+    tx.commit().map_err(db)
 }
 impl Journal {
     pub(in crate::task_runtime) fn selection_job(
@@ -126,7 +161,7 @@ impl Journal {
         self.connection
             .query_row(
                 "SELECT COALESCE((SELECT time_charge>0 FROM runtime_task_budget_reservations
-                              WHERE request_id=?1 ORDER BY rowid DESC LIMIT 1),0)",
+                              WHERE request_id=?1 ORDER BY reservation_id DESC LIMIT 1),0)",
                 [request],
                 |row| row.get(0),
             )
@@ -145,7 +180,7 @@ impl Journal {
             "UPDATE runtime_task_budget_reservations
              SET token_charge=CASE WHEN token_charge=0 THEN 0 ELSE COALESCE(?2,token_charge) END,
                  time_charge=CASE WHEN time_charge=0 THEN 0 ELSE COALESCE(?3,time_charge) END
-             WHERE rowid=(SELECT MAX(rowid) FROM runtime_task_budget_reservations WHERE request_id=?1)",
+             WHERE reservation_id=(SELECT MAX(reservation_id) FROM runtime_task_budget_reservations WHERE request_id=?1)",
             params![request, usage.output_tokens.map(signed), usage.latency_ms.map(signed)],
         ).map_err(db)?;
         Ok(())
@@ -277,4 +312,55 @@ fn reserve_task_budget(
         params![request, attempt, token_charge, time_charge],
     ).map_err(db)?;
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use rusqlite::hooks::{AuthAction, AuthContext, Authorization};
+
+    #[test]
+    fn interrupted_budget_migration_keeps_the_old_order_and_can_be_retried() {
+        let connection = Connection::open_in_memory().unwrap();
+        connection.execute_batch(
+            "CREATE TABLE runtime_jobs(sequence INTEGER PRIMARY KEY);
+             INSERT INTO runtime_jobs VALUES(1);
+             CREATE TABLE runtime_reasoning_requests(
+                 request_id TEXT PRIMARY KEY,sequence INTEGER NOT NULL REFERENCES runtime_jobs(sequence));
+             INSERT INTO runtime_reasoning_requests VALUES('q',1);
+             CREATE TABLE runtime_task_budget_reservations(
+                 request_id TEXT NOT NULL REFERENCES runtime_reasoning_requests(request_id),
+                 retry_after TEXT NOT NULL,token_charge INTEGER NOT NULL CHECK(token_charge>=0),
+                 time_charge INTEGER NOT NULL CHECK(time_charge>=0),PRIMARY KEY(request_id,retry_after));
+             INSERT INTO runtime_task_budget_reservations(rowid,request_id,retry_after,token_charge,time_charge)
+                 VALUES(9,'q','',10,20),(37,'q','retry-after-v2',7,8);"
+        ).unwrap();
+        connection
+            .authorizer(Some(|ctx: AuthContext<'_>| match ctx.action {
+                AuthAction::DropTable {
+                    table_name: "runtime_task_budget_reservations_legacy",
+                } => Authorization::Deny,
+                _ => Authorization::Allow,
+            }))
+            .unwrap();
+        assert!(initialize(&connection).is_err());
+        let schema_count: i64 = connection.query_row(
+            "SELECT count(*) FROM pragma_table_info('runtime_task_budget_reservations') WHERE name='reservation_id'",
+            [], |row| row.get(0),
+        ).unwrap();
+        assert_eq!(schema_count, 0);
+        assert_eq!(task_charges(&connection, 1).unwrap(), (2, 17, 28));
+
+        connection
+            .authorizer(None::<fn(AuthContext<'_>) -> Authorization>)
+            .unwrap();
+        initialize(&connection).unwrap();
+        initialize(&connection).unwrap();
+        let latest: (i64,String) = connection.query_row(
+            "SELECT reservation_id,retry_after FROM runtime_task_budget_reservations ORDER BY reservation_id DESC LIMIT 1",
+            [], |row| Ok((row.get(0)?,row.get(1)?)),
+        ).unwrap();
+        assert_eq!(latest, (37, "retry-after-v2".into()));
+        assert_eq!(task_charges(&connection, 1).unwrap(), (2, 17, 28));
+    }
 }
