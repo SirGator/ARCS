@@ -6,6 +6,7 @@ failure exits nonzero after emitting the traces. --observe-only preserves the sa
 """
 import argparse
 from contextlib import closing
+from itertools import groupby
 import json
 from pathlib import Path
 import sqlite3
@@ -188,6 +189,31 @@ def evaluate(census, end_ns, traces, expected, directory):
                 priority_visible=high_wins > low_wins and len(longest) >= 2)
 
 
+def whole_run_bypass(censuses, traces, expected):
+    """A later census does not restart the wait for the same bound background request."""
+    first_seen = {}
+    for census in sorted(censuses, key=lambda c: c["observed_ns"]):
+        for job, binding in census["bound_waiters"].items():
+            if expected[job][0] == "background":
+                first_seen.setdefault(job, (census["observed_ns"], binding))
+    admissions = sorted((trace["admitted_ns"], job) for job, trace in traces.items())
+    longest = []
+    witness = None
+    for background, (since, binding) in first_seen.items():
+        own_admission = traces[background]["admitted_ns"]
+        while_waiting = (job for at, job in admissions if since <= at < own_admission)
+        # Every actual background start separates two high runs, including another task's start.
+        for kind, group in groupby(while_waiting, key=lambda job: expected[job][0]):
+            if kind == "interactive":
+                high = list(group)
+                if len(high) > len(longest):
+                    longest = high
+                    witness = dict(job_id=background, first_bound_observed_ns=since, **binding)
+    return dict(checked_background_jobs=len(first_seen), max_consecutive_high_while_low_waited=len(longest),
+                high_jobs=longest, already_waiting_background=witness,
+                high_bound_met=len(longest) <= MAX_HIGH_BYPASSES)
+
+
 def trial(directory, options):
     width = options.interactive + options.background
     cap = 1 + width * 2
@@ -219,11 +245,12 @@ def trial(directory, options):
     traces = verify_results(directory, expected, policy="weighted")
     windows = dict(fresh=evaluate(fresh, replenished["release_ns"], traces, expected, directory),
                    replenished=evaluate(replenished, time.monotonic_ns(), traces, expected, directory))
+    overall = whole_run_bypass([fresh, replenished], traces, expected)
     checks = ("high_bound_met", "background_served_under_competition", "priority_visible")
     return dict(benchmark="physical_admissions", initial_gate_holder=1, max_consecutive_high=MAX_HIGH_BYPASSES,
                 semantics="count physical solver admissions while a pre-release bound background request still waits",
-                accepted=all(v[check] for v in windows.values() for check in checks),
-                verified_completions=len(traces), windows=windows,
+                accepted=overall["high_bound_met"] and all(v[check] for v in windows.values() for check in checks),
+                verified_completions=len(traces), windows=windows, whole_run=overall,
                 jobs=[dict(job_id=job, job_class=expected[job][0], n=expected[job][1], **trace)
                       for job, trace in sorted(traces.items())])
 
