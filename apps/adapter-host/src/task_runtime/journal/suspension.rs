@@ -19,6 +19,14 @@ pub(in crate::task_runtime) const PAUSED: &str = "(
     OR EXISTS(SELECT 1 FROM runtime_check_occurrences o JOIN runtime_check_series s ON s.sequence=o.series
         WHERE o.sequence=j.sequence AND s.control_state='paused'))";
 
+pub(in crate::task_runtime) struct ReasoningCollection {
+    pub invocation: String,
+    pub request: String,
+    pub sequence: u64,
+    pub route: String,
+    pub paused: bool,
+}
+
 pub(super) fn initialize(connection: &Connection) -> Result<(), HostError> {
     connection.execute_batch("CREATE TABLE IF NOT EXISTS runtime_task_controls(
         sequence INTEGER PRIMARY KEY REFERENCES runtime_jobs(sequence),revision INTEGER NOT NULL CHECK(revision>=1),
@@ -279,21 +287,45 @@ impl Journal {
             .map_err(db)
     }
 
-    pub(in crate::task_runtime) fn paused_reasoning(
+    pub(in crate::task_runtime) fn reasoning_to_collect<'a>(
         &self,
-        requests: &[String],
-    ) -> Result<Vec<(String, u64, String)>, HostError> {
-        let mut query=self.connection.prepare(&format!("SELECT j.sequence,j.route_id FROM runtime_reasoning_requests r JOIN runtime_jobs j ON j.sequence=r.sequence WHERE r.request_id=?1 AND r.abandoned=0 AND {} AND {PAUSED}", active("j"))).map_err(db)?;
+        requests: impl Iterator<Item = crate::runtime::PendingReasoningRequest<'a>>,
+        max_active: usize,
+    ) -> Result<Vec<ReasoningCollection>, HostError> {
+        let sql = format!(
+            "SELECT j.sequence,j.route_id,{PAUSED} FROM runtime_reasoning_requests r
+             JOIN runtime_jobs j ON j.sequence=r.sequence
+             WHERE r.request_id=?1 AND r.abandoned=0 AND {}",
+            active("j")
+        );
+        let mut query = self.connection.prepare(&sql).map_err(db)?;
         let mut owned = Vec::new();
-        for request in requests {
-            if let Some((sequence, route)) = query
-                .query_row([request], |row| {
-                    Ok((row.get::<_, i64>(0)? as u64, row.get::<_, String>(1)?))
+        let mut active_count = 0;
+        for worker in requests {
+            let task = query
+                .query_row([worker.request], |row| {
+                    Ok((
+                        row.get::<_, i64>(0)? as u64,
+                        row.get::<_, String>(1)?,
+                        row.get::<_, bool>(2)?,
+                    ))
                 })
                 .optional()
-                .map_err(db)?
-            {
-                owned.push((request.clone(), sequence, route));
+                .map_err(db)?;
+            if let Some((sequence, route, paused)) = task {
+                if !paused {
+                    if !worker.contended || active_count >= max_active {
+                        continue;
+                    }
+                    active_count += 1;
+                }
+                owned.push(ReasoningCollection {
+                    invocation: worker.invocation.to_owned(),
+                    request: worker.request.to_owned(),
+                    sequence,
+                    route,
+                    paused,
+                });
             }
         }
         Ok(owned)

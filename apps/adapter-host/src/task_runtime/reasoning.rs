@@ -187,7 +187,12 @@ impl TaskRuntime {
                 .map(Some)
                 .map_err(Into::into)
         } else {
-            host.poll_reason_with_data(request, inputs, self.config.max_concurrent_reasoning)
+            host.poll_reason_with_data(
+                request,
+                inputs,
+                self.config.max_concurrent_reasoning,
+                &self.journal.path,
+            )
         };
         self.record_reasoning_poll(host, sequence, &request_id, &poll)?;
         match poll {

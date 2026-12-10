@@ -160,37 +160,45 @@ impl TaskRuntime {
             .task_control_history(sequence, after_revision, limit)
     }
 
-    pub(super) fn collect_paused_reasoning(
+    pub(super) fn collect_waiting_reasoning(
         &mut self,
         host: &mut Host,
         has_deadlines: bool,
         live_clock: bool,
         report: &mut super::TickReport,
     ) -> Result<(), HostError> {
-        let owned = self
-            .journal
-            .paused_reasoning(&host.pending_reasoning_request_ids())?;
-        for (id, sequence, route) in owned {
+        let owned = self.journal.reasoning_to_collect(
+            host.pending_reasoning_requests(&self.journal.path),
+            self.config.max_jobs_per_tick,
+        )?;
+        for job in owned {
             if has_deadlines && live_clock {
                 self.journal.advance_deadline_clock(now_unix_ms()?)?;
             }
-            if has_deadlines && self.expire_task(host, sequence, report)? {
+            if has_deadlines && self.expire_task(host, job.sequence, report)? {
                 continue;
             }
-            let requests = std::collections::HashSet::from([id]);
-            for (request_id, poll) in host.collect_reasoning_requests(&requests) {
-                self.record_reasoning_poll(host, sequence, &request_id, &poll)?;
-                if let Err(failure) = poll {
-                    let error = failure.source;
-                    let route = self.raw_route_for_job(host, sequence, &route)?;
-                    // An opted-in request is evaluated through its immutable
-                    // Core failure evidence after resume. Never dispatch or
-                    // choose an alternative while its owning task is paused.
-                    if route.reasoning_recovery.is_some() && !super::is_core_failure(&error) {
+            let poll = host.collect_owned_reasoning(&self.journal.path, &job.invocation);
+            self.record_reasoning_poll(host, job.sequence, &job.request, &poll)?;
+            if let Err(failure) = poll {
+                let error = failure.source;
+                if !job.paused {
+                    // The owner's regular turn consumes a durable failure or chooses
+                    // recovery. A broken or unrecorded completion must surface now.
+                    if !super::is_core_failure(&error)
+                        && host.reasoning_status(&job.invocation)?
+                            == Some(arcs::runtime::InvocationStatus::Failed)
+                    {
                         continue;
                     }
-                    self.record_job_failure(host, sequence, &route, error, report)?;
+                    return Err(error);
                 }
+                let route = self.raw_route_for_job(host, job.sequence, &job.route)?;
+                // A paused task with recovery evaluates the failure after resume.
+                if route.reasoning_recovery.is_some() && !super::is_core_failure(&error) {
+                    continue;
+                }
+                self.record_job_failure(host, job.sequence, &route, error, report)?;
             }
         }
         Ok(())

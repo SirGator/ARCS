@@ -186,9 +186,9 @@ impl Journal {
         Ok(())
     }
 
-    pub(in crate::task_runtime) fn cancelled_reasoning(
+    pub(in crate::task_runtime) fn cancelled_reasoning<'a>(
         &self,
-        requests: &[String],
+        requests: impl Iterator<Item = &'a str>,
     ) -> Result<HashSet<String>, HostError> {
         // Only inspect live worker IDs (at most the bounded pool), rather than
         // loading all cancelled tasks or all historical goal rounds.
@@ -201,7 +201,7 @@ impl Journal {
                 .map_err(db)?
                 .is_some()
             {
-                cancelled.insert(request.clone());
+                cancelled.insert(request.to_owned());
             }
         }
         Ok(cancelled)

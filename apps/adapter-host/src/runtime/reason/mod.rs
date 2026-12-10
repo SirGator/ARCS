@@ -1,6 +1,7 @@
 //! Reason-Manager: kontrollierte synchrone und parallele Modellaufrufe.
 mod cancellation;
 mod jobs;
+pub(crate) use cancellation::PendingReasoningRequest;
 pub(super) use jobs::PendingReasoning;
 pub(crate) use jobs::ReasoningPoll;
 
@@ -150,7 +151,7 @@ impl Host {
         arcs::reasoning::general::reasoning_invocation_id(request)
     }
 
-    fn reasoning_status(
+    pub(crate) fn reasoning_status(
         &self,
         key: &str,
     ) -> Result<Option<arcs::runtime::InvocationStatus>, HostError> {

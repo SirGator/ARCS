@@ -273,7 +273,7 @@ impl TaskRuntime {
         }
         self.reap_abandoned_task_work(host)?;
         self.collect_paused_source_requests(host, has_deadlines, &mut report)?;
-        self.collect_paused_reasoning(host, has_deadlines, live_clock, &mut report)?;
+        self.collect_waiting_reasoning(host, has_deadlines, live_clock, &mut report)?;
         self.cleanup_control_sessions(host)?;
         let checks_due = self.has_recurrence
             && self

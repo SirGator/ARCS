@@ -65,6 +65,14 @@ Goals erhalten dagegen weiterhin Prüfschritte: Nach einem Absturz kann die
 Entscheidung bereits im Core vorliegen, während das Journal noch wartet.
 Diese Prüfung startet keinen Reasoner und erteilt keine neue Freigabe.
 
+Wenn eine ausgewählte Aufgabe auf einen bereits fertig gerechneten Worker
+trifft, kann der Host dessen Antwort vor dem nächsten regulären Turn des
+Besitzers abholen. Das gilt bei belegtem Workerlimit, Adapter oder
+Ressourcenpool. Das Journal des Besitzers prüft Kontrollzustand und Frist
+und verbucht den Aufruf. Die nächste fachliche Entscheidung der Aufgabe
+bleibt an ihren regulären Turn gebunden. Ein laufender Aufruf behält seinen
+Platz bis zur Antwort oder zur Behandlung seiner Deadline.
+
 Umlaufplatz, Klassenzeiger, Gruppengrenze und Auswahlzähler liegen im
 bestehenden operativen SQLite-Journal. Ihre Änderung und die Besuchsmarkierung
 des aktuellen Ticks werden gemeinsam committed, bevor Core-Zugriffe oder

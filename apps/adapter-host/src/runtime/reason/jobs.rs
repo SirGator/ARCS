@@ -37,6 +37,8 @@ pub(in crate::runtime) struct PendingReasoning {
     // On timeout the collector closes this gate before aborting the endpoints.
     call_claimed: Arc<AtomicBool>,
     pub(super) prepared: PreparedReasoning,
+    pub(super) journal: std::path::PathBuf,
+    pub(super) collection_requested: bool,
     fingerprint: String,
     pub(in crate::runtime) resources: HashSet<AdapterId>,
     pub(super) response: Receiver<Result<ReasoningResponseV2, ReasoningError>>,
@@ -64,12 +66,17 @@ impl Host {
         request: ReasoningRequestV2,
         inputs: &[InputDataSelection],
         limit: usize,
+        journal: &Path,
     ) -> ReasoningPoll {
         self.reap_discarded_reasoning();
         let key = Self::reasoning_key(&request);
         let fingerprint = serde_json::to_string(&(&request, inputs))
             .map_err(|error| invalid(error.to_string()))?;
-        if let Some(job) = self.reasoning_jobs.get(&key) {
+        if let Some(job) = self.reasoning_jobs.get_mut(&key) {
+            if job.journal != journal {
+                job.collection_requested |= !job.discarded && job.worker.is_finished();
+                return Ok(None);
+            }
             if job.discarded {
                 return Err(invalid("reasoning request was cancelled").into());
             }
@@ -83,6 +90,7 @@ impl Host {
             Some(InvocationStatus::Succeeded | InvocationStatus::Failed)
         );
         if !recorded && self.reasoning_jobs.len() >= limit {
+            self.request_finished_reasoning(|_| true);
             return Ok(None);
         }
         let resources: HashSet<_> = std::iter::once(request.capability.adapter_id.clone())
@@ -90,7 +98,10 @@ impl Host {
             .collect();
         for resource in resources.iter().filter(|_| !recorded) {
             match self.ensure_adapter_available(resource) {
-                Err(HostError::AdapterBusy(_)) => return Ok(None),
+                Err(HostError::AdapterBusy(_)) => {
+                    self.request_finished_reasoning(|job| job.resources.contains(resource));
+                    return Ok(None);
+                }
                 other => other?,
             }
         }
@@ -99,8 +110,11 @@ impl Host {
         } else {
             self.reasoning_claims(&resources)?
         };
-        if !recorded {
-            self.ensure_resources_available(&claims)?;
+        if !recorded && let Err(error) = self.ensure_resources_available(&claims) {
+            if let HostError::ResourceBusy { resource, .. } = &error {
+                self.request_finished_reasoning(|job| job.claims.contains_key(resource));
+            }
+            return Err(error.into());
         }
         let endpoint = self
             .adapters
@@ -167,6 +181,8 @@ impl Host {
                     PendingReasoning {
                         call_claimed,
                         prepared,
+                        journal: journal.to_owned(),
+                        collection_requested: false,
                         fingerprint,
                         resources,
                         response,
@@ -248,22 +264,31 @@ impl Host {
             })
     }
 
-    pub(crate) fn collect_reasoning_requests(
+    // A selected task really needed this slot, adapter or pool. Ask the owner
+    // to settle finished calls before its next dispatch round. Pending calls
+    // keep their original reservation and deadline.
+    fn request_finished_reasoning(&mut self, holds_resource: impl Fn(&PendingReasoning) -> bool) {
+        for job in self.reasoning_jobs.values_mut() {
+            if !job.discarded && job.worker.is_finished() && holds_resource(job) {
+                job.collection_requested = true;
+            }
+        }
+    }
+
+    pub(crate) fn collect_owned_reasoning(
         &mut self,
-        requests: &HashSet<String>,
-    ) -> Vec<(String, ReasoningPoll)> {
-        let pending: Vec<_> = self
+        journal: &Path,
+        invocation: &str,
+    ) -> ReasoningPoll {
+        if self
             .reasoning_jobs
-            .iter()
-            .filter(|(_, job)| {
-                !job.discarded && requests.contains(&job.prepared.invocation().request_id)
-            })
-            .map(|(key, job)| (key.clone(), job.prepared.invocation().request_id.clone()))
-            .collect();
-        pending
-            .into_iter()
-            .map(|(key, id)| (id, self.collect_pending_reasoning(&key)))
-            .collect()
+            .get(invocation)
+            .is_some_and(|job| job.journal == journal && !job.discarded)
+        {
+            self.collect_pending_reasoning(invocation)
+        } else {
+            Ok(None)
+        }
     }
 
     pub(in crate::runtime) fn cancel_reasoning_jobs(&mut self) -> HashSet<AdapterId> {

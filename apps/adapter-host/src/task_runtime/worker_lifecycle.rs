@@ -10,10 +10,11 @@ impl TaskRuntime {
             }
         }
         host.release_dependency_transforms(&self.journal.path, &abandoned_transforms);
-        let cancelled = self
-            .journal
-            .cancelled_reasoning(&host.pending_reasoning_request_ids())?;
-        host.discard_reasoning_requests(&cancelled);
+        let cancelled = self.journal.cancelled_reasoning(
+            host.pending_reasoning_requests(&self.journal.path)
+                .map(|worker| worker.request),
+        )?;
+        host.discard_reasoning_requests(&self.journal.path, &cancelled);
         let controls = self
             .journal
             .source_request_controls(&host.pending_request_inputs())?;

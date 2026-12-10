@@ -50,6 +50,7 @@ for line in sys.stdin:
  elif kind=='shutdown': reply={'type':'bye'}
  else: raise RuntimeError(kind)
  print(json.dumps({'protocol_version':1,'request_id':p['request_id'],'message':reply}),flush=True)
+ if kind=='reason_v2' and c.get('signal_reply'): (root/(c['id']+'.emitted')).touch()
  if kind=='shutdown': break
 "#;
 
