@@ -202,6 +202,11 @@
 > bei belegter Kapazität verbraucht keinen Platz im Umlauf der Workerstarts.
 > Der Benchmark zählt und prüft jede tatsächliche Zustellung beim Solver.
 > [Ausführbarer Benchmark](../apps/adapter-host/benchmarks/physical_admissions.py).
+> Für Ereignisaufgaben prüft die CI den Wiederanlauf einer vollständig
+> belegten Queue. Ein unpassendes Signal muss alle ursprünglichen
+> Aktivierungen intakt lassen. Zwei passende Signale wecken anschließend
+> getrennte Gruppen bis zum überprüften CPU-Ergebnis.
+> [Ablauf und Messgrößen](ZWISCHENBERICHT_2026-12-10_EREIGNISWARTEN.md).
 >
 > Elfter Slice der Erweiterung: Organisationsmodell und epistemisches
 > Register nach BIZ-01 und BIZ-02. Der Core konnte Rollen, Ziele, Regeln,

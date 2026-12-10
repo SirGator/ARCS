@@ -12,7 +12,7 @@ import tempfile
 import time
 
 sys.dont_write_bytecode = True
-from context_scaling import ROOT, process_pss_snapshot
+from context_scaling import ROOT, process_pss_snapshot, read
 from event_resume_checks import check_final, progress, read_wait_state
 from event_resume_fixture import prepare_waiters, send_signal
 from mixed_queue import distribution, remaining, running_host
@@ -115,7 +115,8 @@ def trial(directory, binaries, count, timeout):
             if not wave_complete(finished, category):
                 raise RuntimeError(f"incomplete {category} wave after reaching the review barrier")
             waves[category] = dict(offered_ns=offered, all_review_observed_ns=at,
-                                   signal_version=finished["event_versions"][category])
+                                   signal_version=finished["event_versions"][category],
+                                   signal_sequence=finished["event_sequences"][category])
 
     signals = finished["event_versions"]
     traces = check_final(directory, expected, initial, signals)
@@ -134,9 +135,15 @@ def trial(directory, binaries, count, timeout):
                 raise RuntimeError(f"invalid order of wake, execution and review for job {job}")
             delays.append(trace["admitted_ns"] - wave["offered_ns"])
             binding = initial["jobs"][job]
+            release = finished["jobs"][job]
+            receipt = read(directory / "peer" / f"{job}.result.json")
             jobs.append(dict(job_id=job, category=kind, n=n, sequence=binding["sequence"],
                              input_version=binding["input_version"], schedule_revision=binding["revision"],
-                             control_scan_cursor=controlled["jobs"][job]["event_cursor"], **trace))
+                             accepted_at_unix_ms=binding["accepted_at"], initial_cursor=binding["event_cursor"],
+                             control_scan_cursor=controlled["jobs"][job]["event_cursor"],
+                             wake_cursor=release["event_cursor"], wake_event_version=release["wake_event_version"],
+                             invocation_id=receipt["invocation_id"], request_id=receipt["request_id"],
+                             totient=receipt["totient"], **trace))
         wave["signal_to_peer_ms"] = distribution(delays)
         wave["signal_to_all_review_ms"] = round((wave["all_review_observed_ns"] - wave["offered_ns"]) / 1e6, 3)
     return dict(benchmark="event_resume", waiting_jobs=count, verified_completions=len(traces),
