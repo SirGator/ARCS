@@ -508,6 +508,67 @@ class DesktopTests(unittest.TestCase):
         with sqlite3.connect(self.directory / 'state/fan.sqlite') as db:
             self.assertEqual(db.execute('SELECT actuation_count FROM fan_state').fetchone()[0], 1)
 
+    def test_queue_details_show_only_the_selected_tasks_configured_budget(self):
+        runtime = json.loads((PROJECT_ROOT / 'apps/adapter-host/config/roles/runtime.json').read_text())
+        runtime.update(journal='state/task-budget.sqlite', interval_ms=20)
+        route = runtime['routes'][0]
+        route['source']['adapter_id'] = 'multi.input.left'
+        route['reasoner']['adapter_id'] = 'multi.reasoner.solver'
+        route['budget']['max_output_tokens'] = 16
+        grant_path = self.directory / 'solver-grant.json'
+        grant = json.loads(grant_path.read_text())
+        grant['reasoning_limits_v2']['resources']['max_output_tokens'] = 16
+        grant_path.write_text(json.dumps(grant))
+        runtime['routes'] = [
+            dict(route, id='charged', task_budget={'max_model_calls': 3, 'max_tokens': 40, 'max_wall_clock_ms': 5000}),
+            dict(route, id='scheduled', task_budget={'max_wall_clock_ms': 1500},
+                 activation={'kind': 'at_time', 'unix_ms': 4102444800000}),
+            dict(route, id='plain'),
+        ]
+        path = self.directory / 'task-budget.json'
+        path.write_text(json.dumps(runtime))
+
+        window = self.window
+        window.select_configuration(Configuration(self.host, path))
+        window.show_page('tasks')
+        page = window.queue_page
+
+        def start_host():
+            window.start_button.emit('clicked')
+            pump_until(lambda: (window.snapshot.get('runtime') or {}).get('ready_for_review') == 2)
+            page.scope.set_active_id('all')
+            pump_until(lambda: page.page and page.page['scope'] == 'all' and len(page.tasks) == 3)
+
+        def select(route_id):
+            row = next(row for row in page.rows if row[1] == route_id)
+            page.tree.get_selection().select_path(row.path)
+            return page.tasks[int(row[0])], page.detail.get_text()
+
+        start_host()
+        task, text = select('charged')
+        original_detail = text
+        self.assertIn(f"Budget für Aufgabe {task['sequence']}", text)
+        self.assertIn('Angerechnet einschließlich offener Reservierungen', text)
+        self.assertIn('Reasoning-Versuche 1 von 3', text)
+        self.assertIn('Ausgabetoken 16 von 40', text)
+        self.assertIn(f"Laufzeit {task['task_budget']['wall_clock_ms']['charged']} von 5000 ms", text)
+        self.assertTrue(page.detail.get_mapped())
+        task, text = select('scheduled')
+        self.assertIn(f"Budget für Aufgabe {task['sequence']}", text)
+        self.assertIn('Laufzeit 0 von 1500 ms', text)
+        self.assertNotIn('Reasoning-Versuche', text)
+        self.assertNotIn('Ausgabetoken', text)
+        task, text = select('plain')
+        self.assertNotIn('task_budget', task)
+        self.assertNotIn('Budget für Aufgabe', text)
+        self.assertNotIn('Reservierungen', text)
+        window.stop_button.emit('clicked')
+        pump_until(lambda: not window.controller.busy and window.state == 'idle')
+        start_host()
+        _, text = select('charged')
+        self.assertEqual(text, original_detail)
+        render_window(window, PROJECT_ROOT / 'var/control-panel/screenshots/task-budget.png')
+
     def test_queue_pages_and_controls_a_scheduled_reasoning_task(self):
         runtime = json.loads((PROJECT_ROOT / 'apps/adapter-host/config/roles/runtime.json').read_text())
         runtime.update(runtime_id='desktop-task-queue', journal='state/task-queue.sqlite', interval_ms=20, max_pending_jobs=30)

@@ -108,6 +108,8 @@ sind offene Reservierungen enthalten. Beispielsweise bedeutet
 `"output_tokens":{"limit":2000,"charged":800}`, dass für einen neuen Versuch
 noch 1 200 Ausgabetoken verfügbar sind. Der Wert kann nach Eingang einer
 Messung sinken. Das Feld erscheint bei Aufgaben mit explizitem Budget.
+Im Kontrollpanel zeigt die Ansicht **Aufgaben** diese Werte für die ausgewählte
+Aufgabe an.
 
 ## Konfigurationsformat
 

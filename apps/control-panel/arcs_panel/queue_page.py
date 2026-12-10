@@ -29,6 +29,18 @@ def local_time(unix_ms):
         return "außerhalb des darstellbaren Zeitraums"
 
 
+def task_budget_text(budget):
+    dimensions = []
+    for key, name, unit in (("model_calls", "Reasoning-Versuche", ""), ("output_tokens", "Ausgabetoken", ""),
+                            ("wall_clock_ms", "Laufzeit", " ms")):
+        if amount := budget.get(key):
+            dimensions.append(f"{name} {amount['charged']} von {amount['limit']}{unit}")
+    if not dimensions:
+        return ""
+    return (f"Budget für Aufgabe {budget['task_sequence']} · Angerechnet einschließlich offener Reservierungen\n"
+            + " · ".join(dimensions))
+
+
 class QueuePage(Gtk.Box):
     def __init__(self, submit):
         super().__init__(orientation=Gtk.Orientation.VERTICAL, spacing=10)
@@ -286,4 +298,6 @@ class QueuePage(Gtk.Box):
             if recover:
                 lines.append("Die Fortsetzung erfordert die ausdrückliche Wiederaufnahme des Aktorauftrags über die CLI.")
             detail = " · ".join(lines)
+            if budget_text := task_budget_text(task.get("task_budget") or {}):
+                detail += "\n" + budget_text
         self.detail.set_text(detail)
