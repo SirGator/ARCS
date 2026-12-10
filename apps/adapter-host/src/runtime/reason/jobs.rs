@@ -16,19 +16,26 @@ use arcs::runtime::InvocationStatus;
 use super::*;
 
 /// A failed poll can precede adapter delivery (e.g. resource contention).
-pub(crate) struct ReasoningPollError {
-    pub(crate) source: HostError,
-    pub(crate) called_adapter: bool,
-    pub(crate) latency_ms: Option<u64>,
+pub(crate) enum ReasoningPollError {
+    BeforeCall(HostError),
+    AfterCall {
+        source: ReasoningError,
+        latency_ms: Option<u64>,
+    },
+}
+
+impl ReasoningPollError {
+    pub(crate) fn into_host_error(self) -> HostError {
+        match self {
+            Self::BeforeCall(error) => error,
+            Self::AfterCall { source, .. } => HostError::Reasoning(source),
+        }
+    }
 }
 
 impl From<HostError> for ReasoningPollError {
     fn from(source: HostError) -> Self {
-        Self {
-            source,
-            called_adapter: false,
-            latency_ms: None,
-        }
+        Self::BeforeCall(source)
     }
 }
 
@@ -260,10 +267,12 @@ impl Host {
         self.reasoning_service()
             .finish_with_latency(job.prepared, response)
             .map(Some)
-            .map_err(|(source, latency_ms)| ReasoningPollError {
-                source: HostError::Reasoning(source),
-                called_adapter,
-                latency_ms,
+            .map_err(|(source, latency_ms)| {
+                if called_adapter {
+                    ReasoningPollError::AfterCall { source, latency_ms }
+                } else {
+                    HostError::Reasoning(source).into()
+                }
             })
     }
 

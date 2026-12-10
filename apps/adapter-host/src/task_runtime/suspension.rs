@@ -181,7 +181,7 @@ impl TaskRuntime {
             let poll = host.collect_owned_reasoning(&self.journal.path, &job.invocation);
             self.record_reasoning_poll(host, job.sequence, &job.request, &poll)?;
             if let Err(failure) = poll {
-                let error = failure.source;
+                let error = failure.into_host_error();
                 if !job.paused {
                     // The owner's regular turn consumes a durable failure or chooses
                     // recovery. A broken or unrecorded completion must surface now.

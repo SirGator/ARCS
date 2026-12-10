@@ -198,7 +198,7 @@ impl TaskRuntime {
         match poll {
             Ok(result) => Ok(result),
             Err(failure) => {
-                let error = failure.source;
+                let error = failure.into_host_error();
                 match recovery.as_ref() {
                     Some(definition) if !is_core_failure(&error) => match host
                         .prepare_reasoning_recovery(definition, self.recovery_now(now_unix_ms)?)?
@@ -227,8 +227,8 @@ impl TaskRuntime {
     ) -> Result<(), HostError> {
         match poll {
             Ok(Some(result)) => self.record_reasoning_usage(host, sequence, request_id, result),
-            Err(failure) if failure.called_adapter => {
-                self.record_model_call(host, sequence, None, failure.latency_ms, false)
+            Err(crate::runtime::ReasoningPollError::AfterCall { latency_ms, .. }) => {
+                self.record_model_call(host, sequence, None, *latency_ms, false)
             }
             _ => Ok(()),
         }
