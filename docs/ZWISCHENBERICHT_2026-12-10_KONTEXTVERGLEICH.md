@@ -191,9 +191,51 @@ Zurückweisung unvollständiger Zeitüberlappung und fehlenden CPU-Fortschritts.
 Die Integration hat die Intervalle und Beleganzahlen aller Release-Läufe
 aus den Rohdaten überprüft.
 
+## Ein interaktiver Auftrag hinter einem fertigen Worker
+
+Ein gesonderter Hostversuch untersucht bereits aufgenommene Aufgaben. Eine
+Hintergrundaufgabe mit Priorität 0 belegt den einzigen Reasoning-Platz. Ein
+interaktiver Auftrag mit Priorität 3 wird fällig. Solange der
+Hintergrundadapter rechnet, muss der interaktive Auftrag warten. Im früheren
+Host hielt der fertige Worker seinen Platz auch nach seiner Antwort, bis
+sein Besitzer wieder einen Turn im gewichteten Scheduler erhielt.
+
+Seit Commit `474c770` kann der wartende Auftrag das Abholen eines fertigen
+Workers anstoßen. Das Besitzerjournal prüft Kontrollzustand und Frist,
+persistiert die Antwort und ordnet den Verbrauch der ursprünglichen Aufgabe
+zu. Der nächste reguläre Turn dieser Aufgabe kann das gespeicherte Ergebnis
+wiederverwenden. Bei direkter Zulassung greift das Verfahren für das
+globale Workerlimit, einen belegten Adapter und beanspruchte Ressourcenpools.
+
+| Hintergrundaufgaben | Takte bis zum interaktiven Adapteraufruf vor der Änderung | Takte danach |
+| ---: | ---: | ---: |
+| 1 | 11 | 3 |
+| 4 | 38 | 3 |
+| 8 | 74 | 3 |
+
+Die Werte stammen aus je einem Vorher-/Nachher-Lauf mit demselben lokalen
+Adapter und `max_jobs_per_tick=1`. Der Versuchsaufbau wartet auf die
+Bestätigung, dass der Hintergrundadapter seine Antwort in die Prozess-Pipe
+geschrieben hat, dann weitere 5 ms. Anschließend zählt er Ticks bis zum
+beim interaktiven Adapter beobachteten Aufruf. Der Vergleich misst
+Scheduler-Takte. Die Dauer eines Takts hängt von Host und Systemlast ab.
+
+Zwei dauerhafte Regressionstests prüfen die Fälle mit acht
+Hintergrundaufgaben, einmal mit einem globalen Workerplatz und einmal mit
+einer einzigen Pool-Einheit. Beide prüfen zusätzlich die neun tatsächlich
+bearbeiteten Aufgaben bei einem Budget von einem Versuch je Aufgabe. Ein
+dritter Test verwendet zwei Journale am selben Host und überprüft das
+Persistieren und Abrechnen durch den Besitzer. Die Reproduktion und die
+Tests wurden unabhängig von der Hostkorrektur entwickelt.
+[Integrationstests für die Prioritätsverteilung](../apps/adapter-host/tests/task_priorities.rs)
+
+```bash
+cargo test --locked -p arcs-host --test task_priorities
+```
+
 ## Reichweite
 
 Der Vergleich deckt wartende Prüfentscheidungen, eine interaktive CPU-Route
-und parallele CPU-Solver einschließlich Statusabfragen unter Last ab. Für
-TEST-12 stehen unter anderem die Latenz neuer Solveraufträge unter gemischten Prioritäten sowie
-Messungen von VRAM, Modelltoken und Kosten aus.
+und parallele CPU-Solver einschließlich Statusabfragen unter Last ab. Für TEST-12 stehen
+unter anderem längerfristige Messungen bei anhaltender Mischlast und voller
+Eingangsqueue sowie Messungen von VRAM, Modelltoken und Kosten aus.

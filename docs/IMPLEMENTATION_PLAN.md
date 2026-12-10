@@ -184,6 +184,10 @@
 > Für TEST-12 gibt es einen reproduzierbaren CPU-Vergleich zwischen einem
 > gemeinsamen Host und getrennten Vollinstanzen. Er prüft dieselben
 > Solverergebnisse, Kontextidentitäten und Aufrufzahlen über einen Neustart.
+> Weitere Läufe belegen parallele CPU-Arbeit mit zwei bis acht Solvern und
+> berechtigte Statusabfragen während der Berechnung. Für direkt zugelassene
+> Reasoner ist die Verzögerung durch bereits beendete Hintergrundworker
+> behoben und mit einem gewichteten Scheduler sowie zwei Journalen geprüft.
 > [Versuchsaufbau und Messwerte](ZWISCHENBERICHT_2026-12-10_KONTEXTVERGLEICH.md).
 >
 > Elfter Slice der Erweiterung: Organisationsmodell und epistemisches
