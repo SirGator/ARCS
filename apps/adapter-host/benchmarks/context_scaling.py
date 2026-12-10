@@ -150,12 +150,17 @@ def monitors(directories, binaries):
 
 
 def pss_snapshot(group):
-    """Linux PSS over the live hosts and their descendants, sampled while idle."""
+    """Linux PSS over the live hosts and their descendants."""
+    return process_pss_snapshot([host.process.pid for host in group])
+
+
+def process_pss_snapshot(roots):
+    """Sample each process in the named trees once."""
     if sys.platform != "linux":
         return {"kib": None, "processes": None, "unavailable": "requires Linux procfs"}
 
     def process_tree():
-        pending = [host.process.pid for host in group]
+        pending = list(roots)
         seen = set()
         while pending:
             pid = pending.pop()
