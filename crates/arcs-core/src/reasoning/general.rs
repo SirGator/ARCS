@@ -439,7 +439,7 @@ impl GeneralReasoningService<'_> {
         }
         if cached {
             Ok(ReasoningPreparation::Complete(
-                self.finish_inner(prepared, None)?,
+                self.finish_inner(prepared, None, None)?,
             ))
         } else {
             Ok(ReasoningPreparation::Dispatch(Box::new(prepared)))
@@ -453,13 +453,29 @@ impl GeneralReasoningService<'_> {
         prepared: PreparedReasoning,
         response: Result<ReasoningResponseV2, ReasoningError>,
     ) -> Result<ReasoningResult, ReasoningError> {
-        self.finish_inner(prepared, Some(response))
+        self.finish_with_latency(prepared, response)
+            .map_err(|(error, _)| error)
+    }
+
+    /// Gibt bei einem Fehler dieselbe gemessene Zeit zurück, die der Core
+    /// bei einem abgeschlossenen Versuch in dessen Beleg schreibt.
+    pub fn finish_with_latency(
+        &mut self,
+        prepared: PreparedReasoning,
+        response: Result<ReasoningResponseV2, ReasoningError>,
+    ) -> Result<ReasoningResult, (ReasoningError, Option<u64>)> {
+        let latency = prepared
+            .prepared_at
+            .map(|start| start.elapsed().as_millis().min(u64::MAX as u128) as u64);
+        self.finish_inner(prepared, Some(response), latency)
+            .map_err(|error| (error, latency))
     }
 
     fn finish_inner(
         &mut self,
         prepared: PreparedReasoning,
         response: Option<Result<ReasoningResponseV2, ReasoningError>>,
+        latency: Option<u64>,
     ) -> Result<ReasoningResult, ReasoningError> {
         let PreparedReasoning {
             invocation,
@@ -468,11 +484,9 @@ impl GeneralReasoningService<'_> {
             actor,
             manifest,
             grant,
-            prepared_at,
+            ..
         } = prepared;
-        let dispatched = prepared_at.is_some();
-        let latency =
-            prepared_at.map(|start| start.elapsed().as_millis().min(u64::MAX as u128) as u64);
+        let dispatched = latency.is_some();
         let invocations = InvocationService::new(self.store, self.schemas, self.clock);
         if invocations.lookup(&invocation.invocation_id)?.as_ref() != Some(&prepared) {
             return Err(crate::runtime::InvocationError::InvalidState(

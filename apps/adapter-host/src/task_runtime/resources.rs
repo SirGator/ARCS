@@ -117,17 +117,18 @@ impl TaskRuntime {
 
     /// Meldet einen Modellaufruf, der ohne Ergebnis endete.
     ///
-    /// Ein fehlgeschlagener Aufruf hat dennoch Ressourcen gebunden. Seine
-    /// Token und Laufzeit sind nicht belegt; deshalb werden sie nicht
-    /// behauptet.
+    /// Die Laufzeit stammt aus derselben Messung wie der Versuchsbeleg.
+    /// Ohne validierte Antwort bleiben die Ausgabetoken unbekannt.
     pub(super) fn record_failed_reasoning(
         &self,
         host: &Host,
         sequence: u64,
+        latency_ms: Option<u64>,
     ) -> Result<(), HostError> {
         self.liveness.note_model_call();
         let mut sample = ResourceSample::new(self.task_scope(sequence));
         sample.model_calls = 1;
+        sample.wall_clock_ms = latency_ms.unwrap_or(0);
         sample.reported_by = Some("arcs.adapter-host".into());
         self.record_resource_sample(host, &sample)
     }

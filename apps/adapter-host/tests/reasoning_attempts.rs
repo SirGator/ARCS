@@ -91,6 +91,19 @@ fn real_v2_processes_record_valid_no_solution_and_failed_outcomes_without_payloa
             .iter()
             .all(|entry| entry.attempt.host_completion_latency_ms.is_some())
     );
+    let service = runtime
+        .resource_usages(&host)
+        .unwrap()
+        .into_iter()
+        .find(|usage| usage.kind == "service")
+        .unwrap();
+    assert_eq!(service.model_calls, 4);
+    let observed_ms: u64 = page
+        .attempts
+        .iter()
+        .map(|entry| entry.attempt.host_completion_latency_ms.unwrap())
+        .sum();
+    assert_eq!(service.wall_clock_ms, observed_ms);
     assert!(page.attempts.iter().any(|entry| matches!(
         entry.attempt.outcome,
         AttemptOutcome::Failed {

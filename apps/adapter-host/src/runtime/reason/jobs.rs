@@ -19,6 +19,7 @@ use super::*;
 pub(crate) struct ReasoningPollError {
     pub(crate) source: HostError,
     pub(crate) called_adapter: bool,
+    pub(crate) latency_ms: Option<u64>,
 }
 
 impl From<HostError> for ReasoningPollError {
@@ -26,6 +27,7 @@ impl From<HostError> for ReasoningPollError {
         Self {
             source,
             called_adapter: false,
+            latency_ms: None,
         }
     }
 }
@@ -256,11 +258,12 @@ impl Host {
             let _ = job.worker.join();
         }
         self.reasoning_service()
-            .finish(job.prepared, response)
+            .finish_with_latency(job.prepared, response)
             .map(Some)
-            .map_err(|source| ReasoningPollError {
+            .map_err(|(source, latency_ms)| ReasoningPollError {
                 source: HostError::Reasoning(source),
                 called_adapter,
+                latency_ms,
             })
     }
 

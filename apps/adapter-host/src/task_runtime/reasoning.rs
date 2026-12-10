@@ -227,7 +227,9 @@ impl TaskRuntime {
     ) -> Result<(), HostError> {
         match poll {
             Ok(Some(result)) => self.record_reasoning_usage(host, sequence, request_id, result),
-            Err(failure) if failure.called_adapter => self.record_failed_reasoning(host, sequence),
+            Err(failure) if failure.called_adapter => {
+                self.record_failed_reasoning(host, sequence, failure.latency_ms)
+            }
             _ => Ok(()),
         }
     }
