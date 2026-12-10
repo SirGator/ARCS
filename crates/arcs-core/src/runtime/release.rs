@@ -27,10 +27,12 @@
 //! gespeicherten Zustand. Was nicht belegt ist, wird als laufende Arbeit, als
 //! Schätzung oder als offene Entscheidung ausgewiesen.
 
+mod evidence;
+
 #[cfg(test)]
 mod tests;
 
-use crate::core::security::Classification;
+use crate::core::security::{Classification, SecurityProfile};
 use crate::core::{
     Actor, ActorType, Artifact, ArtifactId, Clock, Provenance, SchemaId, SchemaRegistry, Source,
     SourceKind, SubjectId, Trust, TrustLevel, VersionId,
@@ -122,6 +124,18 @@ pub struct ReleaseQuery {
     /// Höchstzahl der freigegebenen Einträge.
     #[serde(default = "default_limit")]
     pub limit: usize,
+}
+
+impl ReleaseQuery {
+    fn allows(&self, security: &SecurityProfile) -> bool {
+        security
+            .effective()
+            .allows(self.authority.max_classification)
+            && security
+                .purpose
+                .as_ref()
+                .is_none_or(|purpose| purpose == &self.purpose)
+    }
 }
 
 fn default_limit() -> usize {
@@ -246,19 +260,6 @@ pub struct ReleaseService<'a> {
     clock: &'a dyn Clock,
 }
 
-/// Ein Arbeitskontext samt der Zweckbindung seines Artefakts.
-///
-/// Die Zweckbindung steht nicht im Kontext selbst, sondern am Artefakt: Sie
-/// ist Teil der Herkunfts- und Schutzangaben und wird beim Commit
-/// aufgelöst. Deshalb wird sie hier getrennt vom Kontext gelesen.
-struct ContextView {
-    context: WorkContext,
-    /// Die Zwecke, zu denen die Tätigkeit verarbeitet werden darf.
-    purposes: Vec<String>,
-    /// Die Verweise, die für den Zweck der Anfrage offengelegt werden dürfen.
-    references: Vec<String>,
-}
-
 impl<'a> ReleaseService<'a> {
     /// Erzeugt den Dienst.
     pub fn new(
@@ -281,17 +282,29 @@ impl<'a> ReleaseService<'a> {
         self.validate(query)?;
         let contexts = self.contexts(query)?;
         let mut entries = Vec::new();
-        for view in contexts {
-            let Some(entry) = self.entry(&view, query)? else {
+        let mut estimates = Vec::new();
+        let mut additional_sources = Vec::new();
+        for context in contexts {
+            let scope = ResourceScope::runtime_task(&context.runtime_id, context.task_sequence);
+            let source_count = context.artifact_versions.len();
+            let operation_count = context.operations.len();
+            let Some(entry) = self.entry(context, query, &mut additional_sources)? else {
                 continue;
             };
+            // Der Zähler umfasst die ganze Aufgabe, einschließlich ausgeblendeter Arbeit.
+            if entry.artifact_versions.len() == source_count
+                && entry.operations.len() == operation_count
+                && let Some(estimate) =
+                    self.estimate(&scope, &entry, query, &mut additional_sources)?
+            {
+                estimates.push(estimate);
+            }
             entries.push(entry);
             if entries.len() >= query.limit {
                 break;
             }
         }
-        let estimates = self.estimates(&entries);
-        let receipt = self.persist(query, &entries, &estimates)?;
+        let receipt = self.persist(query, &entries, &estimates, &additional_sources)?;
         Ok(InformationRelease {
             receipt_version_id: receipt,
             requester: query.authority.requester.clone(),
@@ -319,7 +332,7 @@ impl<'a> ReleaseService<'a> {
     }
 
     /// Liest die Arbeitskontexte im Geltungsbereich der Anfrage.
-    fn contexts(&self, query: &ReleaseQuery) -> Result<Vec<ContextView>, ReleaseError> {
+    fn contexts(&self, query: &ReleaseQuery) -> Result<Vec<WorkContext>, ReleaseError> {
         let artifacts = self
             .store
             .current_by_schema(&SchemaId(crate::runtime::work_context::SCHEMA.into()))
@@ -335,24 +348,17 @@ impl<'a> ReleaseService<'a> {
             {
                 continue;
             }
-            let mut purposes = Vec::new();
-            if let Some(purpose) = &artifact.security.purpose {
-                purposes.push(purpose.clone());
+            if query.allows(&artifact.security) && query.authority.scope.covers(&context.authority)
+            {
+                contexts.push(context);
             }
-            let references = self.references(&context, &mut purposes, query)?;
-            contexts.push(ContextView {
-                context,
-                purposes,
-                references,
-            });
         }
         // Die Reihenfolge ist deterministisch: Ohne sie wäre der Beleg je
         // Anfrage nicht vergleichbar.
         contexts.sort_by(|left, right| {
-            left.context
-                .runtime_id
-                .cmp(&right.context.runtime_id)
-                .then(left.context.task_sequence.cmp(&right.context.task_sequence))
+            left.runtime_id
+                .cmp(&right.runtime_id)
+                .then(left.task_sequence.cmp(&right.task_sequence))
         });
         Ok(contexts)
     }
@@ -364,30 +370,14 @@ impl<'a> ReleaseService<'a> {
     /// Eintrag erscheint nicht in der Antwort.
     fn entry(
         &self,
-        view: &ContextView,
+        mut context: WorkContext,
         query: &ReleaseQuery,
+        additional_sources: &mut Vec<(VersionId, Classification)>,
     ) -> Result<Option<ReleasedEntry>, ReleaseError> {
-        let context = &view.context;
-        if !query.authority.scope.covers(&context.authority)
-            || !context
-                .classification
-                .allows(query.authority.max_classification)
-        {
+        if !self.project_references(&mut context, query)? {
             return Ok(None);
         }
-        // Eine Tätigkeit, die nur für einen Zweck verarbeitet werden darf, wird
-        // für einen anderen Zweck nicht freigegeben. Der Zweck steht am
-        // Artefakt; er wird nicht aus dem Namen der Tätigkeit abgeleitet. Wie
-        // die Schutzstufe erbt eine Tätigkeit den Zweck ihrer Quellen.
-        if !view.purposes.is_empty()
-            && !view
-                .purposes
-                .iter()
-                .any(|purpose| purpose == &query.purpose)
-        {
-            return Ok(None);
-        }
-        let (status, detail) = self.status(context)?;
+        let (status, detail, classification) = self.status(&context, query, additional_sources)?;
         Ok(Some(ReleasedEntry {
             context_id: context.context_id.clone(),
             context_version: context.version_id.0.clone(),
@@ -396,9 +386,13 @@ impl<'a> ReleaseService<'a> {
             goal_id: context.goal_id.clone(),
             state: context.state.as_str().to_owned(),
             status,
-            classification: context.classification,
+            classification,
             detail,
-            artifact_versions: view.references.clone(),
+            artifact_versions: context
+                .artifact_versions
+                .into_iter()
+                .map(|version| version.0)
+                .collect(),
             operations: context.operations.iter().map(released_operation).collect(),
         }))
     }
@@ -411,131 +405,126 @@ impl<'a> ReleaseService<'a> {
     fn status(
         &self,
         context: &WorkContext,
-    ) -> Result<(ReleaseStatus, Option<String>), ReleaseError> {
-        match context.state {
+        query: &ReleaseQuery,
+        additional_sources: &mut Vec<(VersionId, Classification)>,
+    ) -> Result<(ReleaseStatus, Option<String>, Classification), ReleaseError> {
+        let (status, detail) = match context.state {
             WorkContextState::Waiting => {
                 let detail = context
                     .waiting_for
                     .first()
                     .map(|wait| format!("{}: {}", wait.kind.as_str(), wait.reference));
-                Ok((ReleaseStatus::Waiting, detail))
+                (ReleaseStatus::Waiting, detail)
             }
-            WorkContextState::Failed => Ok((
+            WorkContextState::Failed => (
                 ReleaseStatus::Blocked,
                 Some("the activity failed".to_owned()),
-            )),
-            WorkContextState::ReadyForReview => Ok((
+            ),
+            WorkContextState::ReadyForReview => (
                 ReleaseStatus::OpenDecision,
                 Some("the release is still outstanding".to_owned()),
-            )),
+            ),
             WorkContextState::Completed => {
-                if self.evidenced(context)? {
-                    Ok((ReleaseStatus::Evidenced, None))
-                } else {
-                    Ok((
-                        ReleaseStatus::OpenDecision,
-                        Some("the result carries no verification or approval".to_owned()),
-                    ))
+                if let Some(evidence_class) = self.evidenced(context, query, additional_sources)? {
+                    return Ok((
+                        ReleaseStatus::Evidenced,
+                        None,
+                        context.classification.strongest(evidence_class),
+                    ));
                 }
+                (
+                    ReleaseStatus::OpenDecision,
+                    Some("the result has no confirmed positive evidence".to_owned()),
+                )
             }
-            WorkContextState::Pending | WorkContextState::Running => {
-                Ok((ReleaseStatus::Running, None))
-            }
-            WorkContextState::Cancelled => Ok((
+            WorkContextState::Pending | WorkContextState::Running => (ReleaseStatus::Running, None),
+            WorkContextState::Cancelled => (
                 ReleaseStatus::Blocked,
                 Some("the activity was cancelled".to_owned()),
-            )),
-        }
+            ),
+        };
+        Ok((status, detail, context.classification))
     }
 
-    /// Bestimmt die Verweise, die der Fragende sehen darf.
-    ///
-    /// Die Freigabe ist minimal erforderlich: Ein Verweis auf ein Artefakt,
-    /// das für einen anderen Zweck bestimmt ist oder über der Schutzgrenze
-    /// des Fragenden liegt, wird nicht genannt. Der Arbeitsstand selbst
-    /// bleibt sichtbar – die Information über einen fremden Zweck oder eine
-    /// fremde Stufe entfällt, nicht der Zustand der Tätigkeit.
-    fn references(
+    /// Beschränkt Quellen und Operationen vor der Auswertung des Zustands auf
+    /// die freigegebene Sicht. Operationsergebnisse können unabhängig von
+    /// den Eingabeartefakten gebunden sein, auch in älteren Arbeitskontexten.
+    fn project_references(
         &self,
-        context: &WorkContext,
-        purposes: &mut Vec<String>,
+        context: &mut WorkContext,
         query: &ReleaseQuery,
-    ) -> Result<Vec<String>, ReleaseError> {
-        let mut references = Vec::new();
-        for version in &context.artifact_versions {
-            let Some(artifact) = self.store.get(version).map_err(ReleaseError::Store)? else {
+    ) -> Result<bool, ReleaseError> {
+        let versions: std::collections::HashSet<_> = context
+            .artifact_versions
+            .iter()
+            .chain(
+                context
+                    .operations
+                    .iter()
+                    .filter_map(|operation| operation.version_id.as_ref()),
+            )
+            .cloned()
+            .collect();
+        let mut visible = std::collections::HashSet::new();
+        let mut purpose_bound = false;
+        let mut matching_source = false;
+        for version in &versions {
+            let Some(artifact) = self.store.get(version)? else {
                 continue;
             };
-            // Der Zweck wird von der Quelle geerbt: Eine Tätigkeit, die auf
-            // zweckgebundene Quellen zeigt, ist selbst zweckgebunden.
-            if let Some(purpose) = &artifact.security.purpose
-                && !purposes.contains(purpose)
-            {
-                purposes.push(purpose.clone());
+            let bound = artifact.security.purpose.is_some();
+            purpose_bound |= bound;
+            if query.allows(&artifact.security) {
+                matching_source |= bound;
+                context.classification = context
+                    .classification
+                    .strongest(artifact.security.effective());
+                visible.insert(version);
             }
-            if !artifact
-                .security
-                .effective()
-                .allows(query.authority.max_classification)
-            {
-                continue;
-            }
-            if let Some(purpose) = &artifact.security.purpose
-                && purpose != &query.purpose
-            {
-                continue;
-            }
-            references.push(version.0.clone());
         }
-        purposes.sort();
-        Ok(references)
+        if purpose_bound && !matching_source {
+            return Ok(false);
+        }
+        context
+            .artifact_versions
+            .retain(|version| visible.contains(version));
+        context.operations.retain(|operation| {
+            operation
+                .version_id
+                .as_ref()
+                .is_none_or(|version| visible.contains(version))
+        });
+        // Eine freie Wartebegründung kann den Namen eines ausgeblendeten
+        // Ergebnisses oder einer ausgeblendeten Operation enthalten.
+        if visible.len() < versions.len() {
+            context.waiting_for.clear();
+        }
+        Ok(true)
     }
 
-    /// Prüft, ob das Ergebnis eines Arbeitsstands belegt ist.
-    ///
-    /// Der Beleg ist ein Artefakt des Stores, keine Behauptung des Berichts:
-    /// Ein Prüfbericht oder eine Freigabe zum Ergebnis macht den Stand zu
-    /// einem belegten Ergebnis.
-    fn evidenced(&self, context: &WorkContext) -> Result<bool, ReleaseError> {
-        for operation in &context.operations {
-            if operation.state != OperationState::Succeeded {
-                continue;
-            }
-            let Some(version) = &operation.version_id else {
-                continue;
-            };
-            for stream in [
-                format!("verification:{}", version.0),
-                format!("approval:{}", version.0),
-            ] {
-                if self
-                    .store
-                    .find_by_stream_key(&stream)
-                    .map_err(ReleaseError::Store)?
-                    .is_some()
-                {
-                    return Ok(true);
-                }
-            }
+    /// Liest die Zähler genau der freigegebenen Tätigkeit.
+    fn estimate(
+        &self,
+        scope: &ResourceScope,
+        entry: &ReleasedEntry,
+        query: &ReleaseQuery,
+        additional_sources: &mut Vec<(VersionId, Classification)>,
+    ) -> Result<Option<ReleasedEstimate>, ReleaseError> {
+        let Some(artifact) = self.store.current(
+            &scope.subject(),
+            &SchemaId(crate::runtime::resources::SCHEMA.into()),
+        )?
+        else {
+            return Ok(None);
+        };
+        if !query.allows(&artifact.security) {
+            return Ok(None);
         }
-        Ok(false)
-    }
-
-    /// Liest die Verbrauchsmessung der freigegebenen Tätigkeiten.
-    ///
-    /// Die Messung ist eine Schätzung. Sie wird deshalb getrennt geführt und
-    /// nie mit einem Ergebnis verwechselt.
-    fn estimates(&self, entries: &[ReleasedEntry]) -> Vec<ReleasedEstimate> {
-        let meter = ResourceMeter::new(self.store, self.schemas, self.clock);
-        let mut estimates = Vec::new();
-        for entry in entries {
-            let scope = ResourceScope::task(entry.task_sequence.to_string());
-            let Ok(Some(usage)) = meter.usage(&scope) else {
-                continue;
-            };
-            estimates.push(released_estimate(scope, &usage));
-        }
-        estimates
+        let Ok(usage) = ResourceMeter::parse(&artifact, scope) else {
+            return Ok(None);
+        };
+        additional_sources.push((artifact.version_id, artifact.security.effective()));
+        Ok(Some(released_estimate(&entry.context_id, &usage)))
     }
 
     /// Legt den Beleg der Freigabe ab.
@@ -544,6 +533,7 @@ impl<'a> ReleaseService<'a> {
         query: &ReleaseQuery,
         entries: &[ReleasedEntry],
         estimates: &[ReleasedEstimate],
+        additional_sources: &[(VersionId, Classification)],
     ) -> Result<VersionId, ReleaseError> {
         let schema = self
             .schemas
@@ -561,15 +551,16 @@ impl<'a> ReleaseService<'a> {
             entries: entries.to_vec(),
             estimates: estimates.to_vec(),
         };
-        // Der Beleg nennt die freigegebenen Einträge und ihre Stufen. Seine
-        // eigene Stufe ist die stärkste der freigegebenen Stufen: Der Beleg
-        // darf nicht unterhalb der Information stehen, die er belegt.
-        // Die Stufe des Belegs ist die stärkste *freigegebene* Stufe. Die
-        // Obergrenze des Fragenden ist keine Freigabe: Ein Beleg ohne
-        // Inhalt trägt keine Stufe, die niemand sehen darf.
+        // Der Beleg schützt sowohl die aktuelle Freigabe als auch die
+        // ererbte Stufe seiner vorherigen Version.
         let classification = entries
             .iter()
             .map(|entry| entry.classification)
+            .chain(
+                additional_sources
+                    .iter()
+                    .map(|(_, classification)| *classification),
+            )
             .reduce(|left, right| left.strongest(right))
             .unwrap_or(Classification::DEFAULT);
         let subject = SubjectId(format!(
@@ -581,23 +572,21 @@ impl<'a> ReleaseService<'a> {
         // entsteht je Anfrage eine eigene Version desselben Belegs, statt
         // bei jeder Frage ein neues Artefakt zu erzeugen.
         let artifact_id = ArtifactId(subject.0.clone());
-        let version = self
-            .store
-            .latest(&artifact_id.0)
-            .map_err(ReleaseError::Store)?
-            .map(|artifact| artifact.version + 1)
-            .unwrap_or(1);
         // Die Herkunft des Belegs sind die freigegebenen Arbeitsstände. Die
         // Schutzstufe des Belegs wird dadurch aus den Quellen geerbt und
         // nicht vom Fragenden behauptet.
+        let mut seen = std::collections::HashSet::new();
         let parents: Vec<String> = entries
             .iter()
-            .map(|entry| entry.context_version.clone())
+            .map(|entry| &entry.context_version)
+            .chain(additional_sources.iter().map(|(version, _)| &version.0))
+            .filter(|version| seen.insert(*version))
+            .cloned()
             .collect();
-        let artifact = Artifact {
-            artifact_id: artifact_id.clone(),
-            version_id: VersionId(format!("{}:v{}", artifact_id.0, version)),
-            version,
+        let mut artifact = Artifact {
+            version_id: VersionId(format!("{}:v1", artifact_id.0)),
+            artifact_id,
+            version: 1,
             artifact_type: schema.artifact_type.clone(),
             schema_id: schema.id.clone(),
             schema_version: schema.version,
@@ -625,16 +614,38 @@ impl<'a> ReleaseService<'a> {
                 models_used: vec![],
                 transform: Some("runtime.information_release".into()),
             }),
-            security: crate::core::security::SecurityProfile::declared(classification),
+            security: SecurityProfile {
+                purpose: Some(query.purpose.clone()),
+                ..SecurityProfile::declared(classification)
+            },
         };
-        crate::core::validate_artifact(&artifact, self.schemas).map_err(|error| {
-            ReleaseError::Invalid(format!("invalid release artifact: {error:?}"))
-        })?;
-        let stored = self
-            .store
-            .append_current_resolved(&artifact, self.schemas)
-            .map_err(ReleaseError::Store)?;
-        Ok(stored.version_id)
+        // Eine konkurrierende Anfrage desselben Empfängers kann denselben
+        // Stand gelesen haben. Nur der Beleg wird dann neu versioniert.
+        for _ in 0..8 {
+            let current = self.store.current(&subject, &schema.id)?;
+            if let Some(previous) = &current {
+                artifact.version = previous.version + 1;
+                artifact.version_id =
+                    VersionId(format!("{}:v{}", artifact.artifact_id.0, artifact.version));
+                artifact.security.declared =
+                    Some(classification.strongest(previous.security.effective()));
+            }
+            let expected = (
+                subject.clone(),
+                schema.id.clone(),
+                current.map(|record| record.version_id),
+            );
+            match self.store.append_current_compared(
+                std::slice::from_ref(&artifact),
+                self.schemas,
+                &[expected],
+            ) {
+                Ok(()) => return Ok(artifact.version_id),
+                Err(StoreError::IdempotencyConflict) => continue,
+                Err(error) => return Err(ReleaseError::Store(error)),
+            }
+        }
+        Err(ReleaseError::Store(StoreError::IdempotencyConflict))
     }
 }
 
@@ -668,9 +679,9 @@ fn released_operation(operation: &ContextOperation) -> ReleasedOperation {
 }
 
 /// Überführt eine Verbrauchsmessung in ihre freigegebene Form.
-fn released_estimate(scope: ResourceScope, usage: &ResourceUsage) -> ReleasedEstimate {
+fn released_estimate(context_id: &str, usage: &ResourceUsage) -> ReleasedEstimate {
     ReleasedEstimate {
-        scope: format!("{}:{}", scope.kind.as_str(), scope.id),
+        scope: format!("task:{context_id}"),
         context_tokens: usage.context_tokens,
         model_calls: usage.model_calls,
         wall_clock_ms: usage.wall_clock_ms,

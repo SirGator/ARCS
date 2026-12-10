@@ -167,6 +167,13 @@
 > vollständige Abnahme von `TEST-12`. Nachweis:
 > [Zwischenbericht 28.11.2026](ZWISCHENBERICHT_2026-11-28_INFORMATIONSFREIGABE.md).
 >
+> Fortschreibung vom 10. Dezember 2026 für CTX-07, CTX-09 und CTX-10.
+> Eine Statusanfrage liest die gespeicherten Arbeitsstände auch während eines
+> laufenden Hosts. Der Freigabebeleg bindet die verwendeten Prüfberichte,
+> Entscheidungen und Verbrauchsmessungen an konkrete Versionen. Aufgabe und
+> Runtime bestimmen gemeinsam, zu welchem Arbeitsstand eine Messung gehört.
+> [Nachweis und Grenzen](ZWISCHENBERICHT_2026-12-10_STATUS.md).
+>
 > Elfter Slice der Erweiterung: Organisationsmodell und epistemisches
 > Register nach BIZ-01 und BIZ-02. Der Core konnte Rollen, Ziele, Regeln,
 > Budgets, Fristen, Stakeholder, Risiken und Entscheidungsverantwortung

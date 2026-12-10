@@ -383,3 +383,19 @@ fn the_subject_of_a_scope_is_stable() {
         "resource:service:reasoning"
     );
 }
+
+#[test]
+fn runtime_task_scopes_accept_full_runtime_ids_and_keep_legacy_scopes_separate() {
+    let store = store();
+    let schemas = schemas();
+    let meter = ResourceMeter::new(&store, &schemas, &Time);
+    let runtime = "a:".repeat(MAX_SCOPE_ID_BYTES / 2);
+    let scope = ResourceScope::runtime_task(&runtime, u64::MAX);
+    meter.record(&sample(scope.clone(), 2, 20)).unwrap();
+    let legacy = scope.payload_scope();
+    assert_ne!(scope.subject(), legacy.subject());
+    assert!(meter.usage(&legacy).unwrap().is_none());
+    let result = meter.usage(&scope).unwrap().unwrap();
+    assert_eq!(result.scope, scope);
+    assert_eq!(result.context_tokens, 20);
+}

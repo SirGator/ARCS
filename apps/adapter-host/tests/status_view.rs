@@ -345,15 +345,25 @@ fn the_release_receipt_names_the_rules_that_were_applied() {
         .get(&arcs::core::VersionId(report.receipt_version_id.clone()))
         .unwrap()
         .unwrap();
-    assert!(
-        artifact
-            .provenance
-            .as_ref()
-            .unwrap()
-            .parents
-            .iter()
-            .all(|parent| parent.starts_with("work-context:")),
-        "the receipt must reference the released contexts"
+    let entry = &report.entries[0];
+    assert_eq!(report.estimates.len(), 1);
+    assert_eq!(
+        report.estimates[0].scope,
+        format!("task:{}", entry.context_id)
+    );
+    let scope =
+        arcs::runtime::resources::ResourceScope::runtime_task("parallel-test", entry.task_sequence);
+    let measurement = host
+        .store()
+        .current(
+            &scope.subject(),
+            &arcs::core::SchemaId(arcs::runtime::resources::SCHEMA.into()),
+        )
+        .unwrap()
+        .expect("task measurement");
+    assert_eq!(
+        artifact.provenance.unwrap().parents,
+        vec![entry.context_version.clone(), measurement.version_id.0],
     );
     host.shutdown().unwrap();
 }

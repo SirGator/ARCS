@@ -8,6 +8,30 @@ pub struct ScopedArtifactRow {
 }
 
 impl SqliteArtifactStore {
+    /// Newest record in a typed subject stream at a shared commit cursor.
+    pub(crate) fn latest_subject_artifact_at(
+        &self,
+        schema: &SchemaId,
+        subject: &SubjectId,
+        through: u64,
+    ) -> Result<Option<Artifact>, StoreError> {
+        let json: Option<String> = self
+            .connection
+            .query_row(
+                "SELECT artifact_json FROM artifact_versions
+             WHERE schema_id=?1 AND subject=?2 AND sequence<=?3 ORDER BY sequence DESC LIMIT 1",
+                params![
+                    schema.0,
+                    subject.0,
+                    i64::try_from(through).map_err(|_| StoreError::InvalidPageLimits)?
+                ],
+                |row| row.get(0),
+            )
+            .optional()?;
+        json.map(|body| serde_json::from_str(&body).map_err(StoreError::Serialization))
+            .transpose()
+    }
+
     /// Latest immutable scoped row at a fixed log cursor. A too large row is
     /// returned without its body; it must never masquerade as missing evidence.
     pub fn schema_subject_head_at(

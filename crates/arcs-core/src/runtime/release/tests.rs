@@ -1,6 +1,9 @@
+#[path = "purpose_tests.rs"]
+mod purpose_tests;
+
 use super::*;
 use crate::core::security::SecurityProfile;
-use crate::core::{ArtifactId, SourceClass, SourceKind, Trust, TrustLevel, validate_artifact};
+use crate::core::{ArtifactId, SourceClass, SourceKind, Trust, TrustLevel};
 use crate::runtime::work_context::{
     ContextChange, MemoryView, OperationState, WorkBudget, WorkContextDraft,
 };
@@ -95,39 +98,9 @@ fn seed_purpose(
     artifact.version_id
 }
 
-/// Legt einen Prüfbericht zu einem Ergebnis an.
-fn seed_verification(store: &SqliteArtifactStore, schemas: &SchemaRegistry, target: &VersionId) {
-    let artifact = Artifact {
-        security: SecurityProfile::declared(Classification::Internal),
-        ..Artifact::new(
-            format!("verification-{}", target.0),
-            format!("verification-{}-v1", target.0),
-            "verification_report",
-            "arcs.verification_report.v1",
-            "2026-11-28T09:00:00Z",
-            Actor {
-                actor_type: ActorType::System,
-                id: "arcs.verification".into(),
-            },
-            Source {
-                kind: SourceKind::Internal,
-                reference: format!("verification:{}", target.0),
-            },
-            Trust {
-                level: TrustLevel::High,
-                source_class: SourceClass::System,
-            },
-            format!("verification:{}", target.0),
-            json!({
-                "target_version": target.0,
-                "verdict": "pass",
-                "findings": [{"check":"contract","verdict":"pass","detail":"ok"}]
-            }),
-        )
-    };
-    validate_artifact(&artifact, schemas).unwrap();
-    store.append(&artifact, schemas).unwrap();
-}
+#[path = "evidence_tests.rs"]
+mod evidence_tests;
+use evidence_tests::seed_verification;
 
 fn draft(role_id: &str, sequence: u64) -> WorkContextDraft {
     WorkContextDraft {
@@ -634,6 +607,12 @@ fn a_reference_is_named_only_for_its_own_purpose() {
     let mut draft = draft("operator", 1);
     draft.artifact_versions = vec![billing.clone(), personnel.clone()];
     context(&store, &schemas, draft, &[]);
+    let mut sample =
+        crate::runtime::resources::ResourceSample::new(ResourceScope::runtime_task("host-a", 1));
+    sample.model_calls = 2;
+    ResourceMeter::new(&store, &schemas, &Time)
+        .record(&sample)
+        .unwrap();
 
     // Der Stand wird für einen der beiden Zwecke freigegeben, aber nur die
     // Verweise, die zu diesem Zweck gehören.
@@ -641,6 +620,8 @@ fn a_reference_is_named_only_for_its_own_purpose() {
     request.purpose = "billing".into();
     let released = release(&schemas, &store, &request).unwrap();
     assert_eq!(released.entries.len(), 1);
+    // Die Zählung umfasst beide Zwecke und lässt sich nicht aufteilen.
+    assert!(released.estimates.is_empty());
     assert_eq!(
         released.entries[0].artifact_versions,
         vec![billing.0.clone()]
@@ -665,4 +646,202 @@ fn an_unbound_activity_stays_releasable_for_any_purpose() {
     request.purpose = "reporting".into();
     let released = release(&schemas, &store, &request).unwrap();
     assert_eq!(released.entries.len(), 1);
+}
+
+#[test]
+fn a_narrower_release_extends_the_protected_receipt_after_reopening_the_store() {
+    let path = receipt_test_path("narrow");
+    let schemas = schemas();
+    let mut request = query(authority("operator", vec![], Classification::Restricted));
+    let store = SqliteArtifactStore::open(&path).unwrap();
+    let version = seed(
+        &store,
+        &schemas,
+        "restricted-input",
+        Classification::Restricted,
+    );
+    let mut work = draft("operator", 1);
+    work.artifact_versions = vec![version];
+    context(&store, &schemas, work, &[]);
+    let broad = release(&schemas, &store, &request).unwrap();
+    assert_eq!(broad.entries.len(), 1);
+    drop(store);
+
+    let store = SqliteArtifactStore::open(&path).unwrap();
+    request.authority.max_classification = Classification::Internal;
+    let narrow = release(&schemas, &store, &request).unwrap();
+    assert!(narrow.entries.is_empty());
+    let receipt = store.get(&narrow.receipt_version_id).unwrap().unwrap();
+    let previous = store.get(&broad.receipt_version_id).unwrap().unwrap();
+    assert_eq!(receipt.artifact_id, previous.artifact_id);
+    assert_eq!(receipt.version, previous.version + 1);
+    assert_eq!(receipt.security.effective(), Classification::Restricted);
+    assert!(receipt.provenance.unwrap().parents.is_empty());
+    drop(store);
+    std::fs::remove_file(path).unwrap();
+}
+
+fn receipt_test_path(label: &str) -> std::path::PathBuf {
+    std::env::temp_dir().join(format!(
+        "arcs-release-{label}-{}-{}.sqlite",
+        std::process::id(),
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos()
+    ))
+}
+
+#[test]
+fn simultaneous_queries_create_distinct_receipt_versions() {
+    let path = receipt_test_path("concurrent");
+    let schemas = schemas();
+    let store = SqliteArtifactStore::open(&path).unwrap();
+    context(&store, &schemas, draft("operator", 1), &[]);
+    let barrier = std::sync::Barrier::new(4);
+    let ids = std::thread::scope(|scope| {
+        let mut workers = Vec::new();
+        for _ in 0..4 {
+            workers.push(scope.spawn(|| {
+                let reader = SqliteArtifactStore::open(&path).unwrap();
+                let query = query(authority("operator", vec![], Classification::Internal));
+                barrier.wait();
+                release(&schemas, &reader, &query)
+                    .unwrap()
+                    .receipt_version_id
+            }));
+        }
+        workers
+            .into_iter()
+            .map(|worker| worker.join().unwrap())
+            .collect::<Vec<_>>()
+    });
+    let mut versions: Vec<_> = ids
+        .iter()
+        .map(|id| store.get(id).unwrap().unwrap().version)
+        .collect();
+    versions.sort_unstable();
+    assert_eq!(versions, [1, 2, 3, 4]);
+    drop(store);
+    std::fs::remove_file(path).unwrap();
+}
+
+#[test]
+fn task_estimates_remain_isolated_when_runtimes_reuse_a_sequence_after_restart() {
+    use crate::runtime::resources::{ResourceMeter, ResourceSample, ResourceScope};
+    let path = std::env::temp_dir().join(format!(
+        "arcs-status-meter-{}-{:?}.sqlite",
+        std::process::id(),
+        std::thread::current().id()
+    ));
+    let schemas = schemas();
+    let allowed_id;
+    {
+        let store = SqliteArtifactStore::open(&path).unwrap();
+        allowed_id = context(&store, &schemas, draft("operator", 1), &[]).context_id;
+        let mut private = draft("private", 1);
+        private.runtime_id = "host-b".into();
+        context(&store, &schemas, private, &[]);
+
+        let meter = ResourceMeter::new(&store, &schemas, &Time);
+        for (scope, calls) in [
+            (ResourceScope::task("1"), 50),
+            (ResourceScope::runtime_task("host-b", 1), 9),
+        ] {
+            let mut sample = ResourceSample::new(scope);
+            sample.model_calls = calls;
+            meter.record(&sample).unwrap();
+        }
+        let request = query(authority("operator", vec![], Classification::Internal));
+        let report = release(&schemas, &store, &request).unwrap();
+        assert_eq!(report.entries.len(), 1);
+        assert!(report.estimates.is_empty());
+        let mut sample = ResourceSample::new(ResourceScope::runtime_task("host-a", 1));
+        sample.model_calls = 2;
+        meter.record(&sample).unwrap();
+    }
+    {
+        let store = SqliteArtifactStore::open(&path).unwrap();
+        let request = query(authority("operator", vec![], Classification::Internal));
+        let report = release(&schemas, &store, &request).unwrap();
+        assert_eq!(report.estimates.len(), 1);
+        assert_eq!(report.estimates[0].scope, format!("task:{allowed_id}"));
+        assert_eq!(report.estimates[0].model_calls, 2);
+        let meter = ResourceMeter::new(&store, &schemas, &Time);
+        let usage = meter
+            .usage(&ResourceScope::runtime_task("host-a", 1))
+            .unwrap()
+            .unwrap();
+        let receipt = store.get(&report.receipt_version_id).unwrap().unwrap();
+        assert_eq!(
+            receipt.provenance.unwrap().parents,
+            vec![
+                report.entries[0].context_version.clone(),
+                usage.version_id.0
+            ]
+        );
+        assert_eq!(
+            meter
+                .usage(&ResourceScope::task("1"))
+                .unwrap()
+                .unwrap()
+                .model_calls,
+            50
+        );
+    }
+    std::fs::remove_file(path).unwrap();
+}
+
+#[test]
+fn a_status_estimate_respects_the_measurements_own_classification_and_purpose() {
+    use crate::runtime::resources::{ResourceMeter, ResourceSample, ResourceScope};
+    let schemas = schemas();
+    let store = store();
+    context(&store, &schemas, draft("operator", 1), &[]);
+    let scope = ResourceScope::runtime_task("host-a", 1);
+    let meter = ResourceMeter::new(&store, &schemas, &Time);
+    let mut sample = ResourceSample::new(scope.clone());
+    sample.model_calls = 3;
+    meter.record(&sample).unwrap();
+
+    let usage = meter.usage(&scope).unwrap().unwrap();
+    let mut updated = store.get(&usage.version_id).unwrap().unwrap();
+    updated.version += 1;
+    updated.version_id = VersionId(format!("{}:v{}", updated.artifact_id.0, updated.version));
+    updated.security = SecurityProfile {
+        purpose: Some("billing".into()),
+        ..SecurityProfile::declared(Classification::Confidential)
+    };
+    store.append_current_resolved(&updated, &schemas).unwrap();
+
+    let mut request = query(authority("operator", vec![], Classification::Confidential));
+    assert!(
+        release(&schemas, &store, &request)
+            .unwrap()
+            .estimates
+            .is_empty()
+    );
+    request.purpose = "billing".into();
+    let allowed = release(&schemas, &store, &request).unwrap();
+    assert_eq!(allowed.estimates[0].model_calls, 3);
+    let receipt = store.get(&allowed.receipt_version_id).unwrap().unwrap();
+    assert_eq!(receipt.security.effective(), Classification::Confidential);
+    assert!(
+        receipt
+            .provenance
+            .unwrap()
+            .parents
+            .contains(&updated.version_id.0)
+    );
+    request.authority.max_classification = Classification::Internal;
+    let denied = release(&schemas, &store, &request).unwrap();
+    assert!(denied.estimates.is_empty());
+    let receipt = store.get(&denied.receipt_version_id).unwrap().unwrap();
+    assert!(
+        !receipt
+            .provenance
+            .unwrap()
+            .parents
+            .contains(&updated.version_id.0)
+    );
 }

@@ -66,7 +66,7 @@ impl TaskRuntime {
 
     /// Geltungsbereich einer Tätigkeit.
     fn task_scope(&self, sequence: u64) -> ResourceScope {
-        ResourceScope::task(sequence.to_string())
+        ResourceScope::runtime_task(&self.config.runtime_id, sequence)
     }
 
     /// Geltungsbereich des gemeinsam genutzten Dienstes dieser Installation.

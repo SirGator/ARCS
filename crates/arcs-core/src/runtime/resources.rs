@@ -73,6 +73,9 @@ impl ResourceScopeKind {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct ResourceScope {
+    /// Runtime, deren Journal die Task-Kennung vergeben hat.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub runtime_id: Option<String>,
     pub kind: ResourceScopeKind,
     pub id: String,
 }
@@ -81,22 +84,52 @@ impl ResourceScope {
     /// Geltungsbereich einer Tätigkeit.
     pub fn task(id: impl Into<String>) -> Self {
         Self {
+            runtime_id: None,
             kind: ResourceScopeKind::Task,
             id: id.into(),
+        }
+    }
+
+    /// Geltungsbereich einer in einem bestimmten Runtime-Journal gezählten Aufgabe.
+    pub fn runtime_task(runtime_id: &str, task_sequence: u64) -> Self {
+        Self {
+            runtime_id: Some(runtime_id.to_owned()),
+            ..Self::task(task_sequence.to_string())
         }
     }
 
     /// Geltungsbereich eines gemeinsam genutzten Dienstes.
     pub fn service(id: impl Into<String>) -> Self {
         Self {
+            runtime_id: None,
             kind: ResourceScopeKind::Service,
             id: id.into(),
         }
     }
 
+    /// Die gespeicherte v1-Nutzlast kennt nur Art und Kennung des Bereichs.
+    fn payload_scope(&self) -> Self {
+        // Der Längenpräfix hält auch Kennungen mit Doppelpunkten trennbar.
+        match &self.runtime_id {
+            Some(runtime) => Self {
+                kind: self.kind,
+                id: format!("{}:{runtime}:{}", runtime.len(), self.id),
+                runtime_id: None,
+            },
+            None => self.clone(),
+        }
+    }
+
     /// Fachliches Subject; zugleich Schlüssel des Current-State-Zeigers.
     pub fn subject(&self) -> SubjectId {
-        SubjectId(format!("resource:{}:{}", self.kind.as_str(), self.id))
+        let kind = self.kind.as_str();
+        match &self.runtime_id {
+            Some(_) => SubjectId(format!(
+                "resource:runtime:{kind}:{}",
+                self.payload_scope().id
+            )),
+            None => SubjectId(format!("resource:{kind}:{}", self.id)),
+        }
     }
 
     /// Stabile Artefaktidentität des Geltungsbereichs.
@@ -286,7 +319,7 @@ impl<'a> ResourceMeter<'a> {
             let current = self.store.current(&subject, &schema)?;
             let base = current
                 .as_ref()
-                .map(|artifact| self.parse(artifact))
+                .map(|artifact| Self::parse(artifact, &sample.scope))
                 .transpose()?;
             let next = accumulate(base.as_ref(), sample);
             let artifact =
@@ -312,7 +345,9 @@ impl<'a> ResourceMeter<'a> {
         let artifact = self
             .store
             .current(&scope.subject(), &SchemaId(SCHEMA.into()))?;
-        artifact.map(|artifact| self.parse(&artifact)).transpose()
+        artifact
+            .map(|artifact| Self::parse(&artifact, scope))
+            .transpose()
     }
 
     /// Liest die vollständige Historie eines Geltungsbereichs.
@@ -322,7 +357,7 @@ impl<'a> ResourceMeter<'a> {
             .history(&scope.subject(), &SchemaId(SCHEMA.into()))?;
         artifacts
             .iter()
-            .map(|artifact| self.parse(artifact))
+            .map(|artifact| Self::parse(artifact, scope))
             .collect()
     }
 
@@ -351,13 +386,19 @@ impl<'a> ResourceMeter<'a> {
 
     fn validate_sample(&self, sample: &ResourceSample) -> Result<(), ResourceError> {
         check_text("scope.id", &sample.scope.id, MAX_SCOPE_ID_BYTES)?;
+        if let Some(runtime) = &sample.scope.runtime_id {
+            check_text("scope.runtime_id", runtime, MAX_SCOPE_ID_BYTES)?;
+        }
         if let Some(reporter) = &sample.reported_by {
             check_text("reported_by", reporter, MAX_REPORTER_BYTES)?;
         }
         Ok(())
     }
 
-    fn parse(&self, artifact: &Artifact) -> Result<ResourceUsage, ResourceError> {
+    pub(super) fn parse(
+        artifact: &Artifact,
+        scope: &ResourceScope,
+    ) -> Result<ResourceUsage, ResourceError> {
         if artifact.schema_id.0 != SCHEMA
             || artifact.created_by.actor_type != ActorType::System
             || artifact.created_by.id != PUBLISHER
@@ -367,14 +408,15 @@ impl<'a> ResourceMeter<'a> {
         }
         let payload: ResourceUsagePayload = serde_json::from_value(artifact.payload.clone())
             .map_err(|error| invalid(format!("resource usage payload: {error}")))?;
-        if artifact.artifact_id.0 != payload.scope.artifact_id().0
+        if payload.scope != scope.payload_scope()
+            || artifact.artifact_id != scope.artifact_id()
             || artifact.version_id.0 != format!("{}:v{}", artifact.artifact_id.0, artifact.version)
-            || artifact.subject.as_ref() != Some(&payload.scope.subject())
+            || artifact.subject.as_ref() != Some(&scope.subject())
         {
             return Err(invalid("resource usage identity changed"));
         }
         Ok(ResourceUsage {
-            scope: payload.scope,
+            scope: scope.clone(),
             context_tokens: payload.context_tokens,
             model_calls: payload.model_calls,
             wall_clock_ms: payload.wall_clock_ms,
@@ -398,7 +440,7 @@ impl<'a> ResourceMeter<'a> {
             .get(&SchemaId(SCHEMA.into()))
             .ok_or_else(|| invalid("missing resource usage schema"))?;
         let payload = ResourceUsagePayload {
-            scope: usage.scope.clone(),
+            scope: usage.scope.payload_scope(),
             context_tokens: usage.context_tokens,
             model_calls: usage.model_calls,
             wall_clock_ms: usage.wall_clock_ms,

@@ -135,7 +135,9 @@ fn a_task_reports_its_measured_consumption() {
     });
     let done = &tick.ready_for_review[0];
 
-    let scope = arcs::runtime::resources::ResourceScope::task(done.sequence.to_string());
+    let scope =
+        arcs::runtime::resources::ResourceScope::runtime_task("resource-runtime", done.sequence);
+    let subject = scope.subject();
     let usage = usage_of(&host, scope).expect("the task reports its consumption");
     assert_eq!(usage.model_calls, 1);
     assert_eq!(usage.operations, 1);
@@ -143,7 +145,7 @@ fn a_task_reports_its_measured_consumption() {
     assert_eq!(usage.scope.kind.as_str(), "task");
     assert_eq!(usage.scope.id, done.sequence.to_string());
     // Die Messung ist ein Core-Artefakt und damit belegt.
-    let subject = arcs::core::SubjectId(format!("resource:task:{}", done.sequence));
+    assert_eq!(usage.scope.runtime_id.as_deref(), Some("resource-runtime"));
     assert!(
         host.store()
             .current(
@@ -316,7 +318,7 @@ fn a_task_without_a_finished_call_reports_no_consumption() {
     // Ohne Ereignis gibt es keine Aufgabe und damit keinen Verbrauch.
     runtime.tick(&mut host).unwrap();
 
-    let scope = arcs::runtime::resources::ResourceScope::task("1".to_owned());
+    let scope = arcs::runtime::resources::ResourceScope::runtime_task("resource-runtime", 1);
     assert!(usage_of(&host, scope).is_none());
     let service = arcs::runtime::resources::ResourceScope::service("resource-runtime");
     assert!(usage_of(&host, service).is_none());
