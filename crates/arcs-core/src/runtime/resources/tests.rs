@@ -399,3 +399,176 @@ fn runtime_task_scopes_accept_full_runtime_ids_and_keep_legacy_scopes_separate()
     assert_eq!(result.scope, scope);
     assert_eq!(result.context_tokens, 20);
 }
+
+#[test]
+fn paired_sample_extends_existing_task_and_service_versions() {
+    let store = store();
+    let schemas = schemas();
+    let meter = ResourceMeter::new(&store, &schemas, &Time);
+    let task = ResourceScope::runtime_task("host-a", 7);
+    let service = ResourceScope::service("host-a");
+
+    let first_task = meter.record(&sample(task.clone(), 1, 10)).unwrap();
+    let mut previous = sample(service.clone(), 3, 60);
+    previous.ram_bytes = Some(4096);
+    let first_service = meter.record(&previous).unwrap();
+    let second_service = meter.record(&previous).unwrap();
+
+    let mut delta = sample(task.clone(), 1, 40);
+    delta.cost_micros = 25;
+    delta.operations = 2;
+    delta.wall_clock_ms = 80;
+    delta.ram_bytes = Some(1024);
+    delta.vram_bytes = Some(2048);
+    let (task_result, service_result) = meter.record_task_and_service(&delta, &service).unwrap();
+
+    assert_eq!(task_result.scope, task);
+    assert_eq!(task_result.version_id.0, format!("{}:v2", task.subject().0));
+    assert_eq!(task_result.context_tokens, 50);
+    assert_eq!(task_result.model_calls, 2);
+    assert_eq!(task_result.peak_ram_bytes, Some(1024));
+    assert_eq!(service_result.scope, service);
+    assert_eq!(
+        service_result.version_id.0,
+        format!("{}:v3", service.subject().0)
+    );
+    assert_eq!(service_result.context_tokens, 160);
+    assert_eq!(service_result.model_calls, 7);
+    assert_eq!(service_result.peak_ram_bytes, Some(4096));
+    for result in [&task_result, &service_result] {
+        assert_eq!(result.samples, result.version);
+        assert_eq!(result.operations, 2);
+        assert_eq!(result.cost_micros, 25);
+        assert_eq!(result.wall_clock_ms, 80);
+        assert_eq!(result.peak_vram_bytes, Some(2048));
+        assert_eq!(meter.usage(&result.scope).unwrap().as_ref(), Some(result));
+    }
+    assert_eq!(meter.history(&task).unwrap(), vec![first_task, task_result]);
+    assert_eq!(
+        meter.history(&service).unwrap(),
+        vec![first_service, second_service, service_result]
+    );
+}
+
+#[test]
+fn conflicting_service_version_rolls_back_the_task_append() {
+    let store = store();
+    let schemas = schemas();
+    let meter = ResourceMeter::new(&store, &schemas, &Time);
+    let task = ResourceScope::runtime_task("host-a", 7);
+    let service = ResourceScope::service("host-a");
+    let task_sample = sample(task.clone(), 1, 10);
+    let service_sample = sample(service.clone(), 1, 10);
+    let task_before = meter.record(&task_sample).unwrap();
+    let service_before = meter.record(&service_sample).unwrap();
+
+    // Reserve the immutable service version without advancing its current pointer.
+    // The pair passes both current-head comparisons and collides during the second append.
+    let shadow = meter
+        .build(
+            &accumulate(Some(&service_before), &service_sample),
+            Some(&service_before.version_id),
+        )
+        .unwrap();
+    store.append(&shadow, &schemas).unwrap();
+    let cursor = store.latest_sequence().unwrap();
+    let service_history = meter.history(&service).unwrap();
+
+    let error = meter
+        .record_task_and_service(&task_sample, &service)
+        .unwrap_err();
+    assert!(matches!(
+        error,
+        ResourceError::Store(StoreError::VersionConflict {
+            expected: 3,
+            actual: 2
+        })
+    ));
+    assert_eq!(store.latest_sequence().unwrap(), cursor);
+    assert_eq!(meter.usage(&task).unwrap().as_ref(), Some(&task_before));
+    assert_eq!(meter.history(&task).unwrap(), vec![task_before]);
+    assert_eq!(meter.usage(&service).unwrap(), Some(service_before));
+    assert_eq!(meter.history(&service).unwrap(), service_history);
+}
+
+#[test]
+fn paired_sample_rejects_reversed_or_invalid_scopes_before_writing() {
+    let store = store();
+    let schemas = schemas();
+    let meter = ResourceMeter::new(&store, &schemas, &Time);
+    let task = ResourceScope::runtime_task("host", 1);
+    let service = ResourceScope::service("host");
+    for (first, second) in [
+        (service.clone(), task.clone()),
+        (task.clone(), task.clone()),
+        (service.clone(), service),
+        (task, ResourceScope::service(" ")),
+    ] {
+        let result = meter.record_task_and_service(&sample(first, 1, 10), &second);
+        assert!(matches!(result, Err(ResourceError::Invalid(_))));
+    }
+    assert!(store.is_empty().unwrap());
+}
+
+#[test]
+fn concurrent_tasks_share_one_service_total_after_reopening() {
+    let path = std::env::temp_dir().join(format!(
+        "arcs-meter-pairs-{}-{}.sqlite",
+        std::process::id(),
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos()
+    ));
+    let schemas = schemas();
+    let service = ResourceScope::service("host-a");
+    // Open both writer connections before launching the workers. They own independent SQLite transactions.
+    let writers: Vec<_> = (0..2)
+        .map(|_| SqliteArtifactStore::open(&path).unwrap())
+        .collect();
+    let barrier = std::sync::Barrier::new(writers.len());
+    std::thread::scope(|threads| {
+        let mut handles = Vec::new();
+        for (index, store) in writers.into_iter().enumerate() {
+            let schemas = &schemas;
+            let service = &service;
+            let barrier = &barrier;
+            handles.push(threads.spawn(move || {
+                let meter = ResourceMeter::new(&store, schemas, &Time);
+                let number = index as u64 + 1;
+                let delta = sample(
+                    ResourceScope::runtime_task("host-a", number),
+                    1,
+                    number * 10,
+                );
+                barrier.wait();
+                for _ in 0..3 {
+                    meter.record_task_and_service(&delta, service).unwrap();
+                }
+            }));
+        }
+        for handle in handles {
+            handle.join().unwrap();
+        }
+    });
+    let store = SqliteArtifactStore::open(&path).unwrap();
+    let meter = ResourceMeter::new(&store, &schemas, &Time);
+    for sequence in 1..=2 {
+        let task = ResourceScope::runtime_task("host-a", sequence);
+        let usage = meter.usage(&task).unwrap().unwrap();
+        assert_eq!(usage.samples, 3);
+        assert_eq!(usage.model_calls, 3);
+        assert_eq!(usage.context_tokens, 30 * sequence);
+        assert_eq!(meter.history(&task).unwrap().len(), 3);
+    }
+    let history = meter.history(&service).unwrap();
+    assert_eq!(history.len(), 6);
+    let usage = meter.usage(&service).unwrap().unwrap();
+    assert_eq!(usage.context_tokens, 90);
+    assert_eq!(usage.model_calls, 6);
+    assert_eq!(usage.samples, 6);
+    assert_eq!(usage.version, 6);
+    assert_eq!(history.last(), Some(&usage));
+    drop(store);
+    std::fs::remove_file(path).unwrap();
+}

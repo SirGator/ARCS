@@ -292,6 +292,13 @@ pub struct ResourceMeter<'a> {
     clock: &'a dyn Clock,
 }
 
+/// Eine Fortschreibung und der Stand, gegen den sie im Store verglichen wird.
+struct PendingUsage {
+    usage: ResourceUsage,
+    artifact: Artifact,
+    expected: (SubjectId, SchemaId, Option<VersionId>),
+}
+
 impl<'a> ResourceMeter<'a> {
     pub fn new(
         store: &'a SqliteArtifactStore,
@@ -313,30 +320,79 @@ impl<'a> ResourceMeter<'a> {
     /// der Dienst eine Konkurrenz, statt eine Probe doppelt zu zählen.
     pub fn record(&self, sample: &ResourceSample) -> Result<ResourceUsage, ResourceError> {
         self.validate_sample(sample)?;
+        self.retry(&sample.scope, || {
+            let pending = self.prepare(sample)?;
+            self.store.append_current_compared(
+                &[pending.artifact],
+                self.schemas,
+                &[pending.expected],
+            )?;
+            Ok(pending.usage)
+        })
+    }
+
+    /// Bucht dieselbe Messung gemeinsam auf Tätigkeit und Dienst. Die
+    /// Rückgabe enthält die beiden gespeicherten Stände in dieser Reihenfolge.
+    pub fn record_task_and_service(
+        &self,
+        sample: &ResourceSample,
+        service: &ResourceScope,
+    ) -> Result<(ResourceUsage, ResourceUsage), ResourceError> {
+        if sample.scope.kind != ResourceScopeKind::Task
+            || service.kind != ResourceScopeKind::Service
+        {
+            return Err(invalid("expected a task sample and a service scope"));
+        }
+        let service_sample = ResourceSample {
+            scope: service.clone(),
+            ..sample.clone()
+        };
+        self.validate_sample(sample)?;
+        self.validate_sample(&service_sample)?;
+        self.retry(&sample.scope, || {
+            let task = self.prepare(sample)?;
+            let service = self.prepare(&service_sample)?;
+            self.store.append_current_compared(
+                &[task.artifact, service.artifact],
+                self.schemas,
+                &[task.expected, service.expected],
+            )?;
+            Ok((task.usage, service.usage))
+        })
+    }
+
+    fn prepare(&self, sample: &ResourceSample) -> Result<PendingUsage, ResourceError> {
         let subject = sample.scope.subject();
         let schema = SchemaId(SCHEMA.into());
+        let current = self.store.current(&subject, &schema)?;
+        let base = current
+            .as_ref()
+            .map(|artifact| Self::parse(artifact, &sample.scope))
+            .transpose()?;
+        let previous = current.map(|artifact| artifact.version_id);
+        let mut usage = accumulate(base.as_ref(), sample);
+        let artifact = self.build(&usage, previous.as_ref())?;
+        usage.version_id = artifact.version_id.clone();
+        Ok(PendingUsage {
+            usage,
+            artifact,
+            expected: (subject, schema, previous),
+        })
+    }
+
+    fn retry<T>(
+        &self,
+        scope: &ResourceScope,
+        attempt: impl Fn() -> Result<T, ResourceError>,
+    ) -> Result<T, ResourceError> {
         for _ in 0..MAX_RECORD_ATTEMPTS {
-            let current = self.store.current(&subject, &schema)?;
-            let base = current
-                .as_ref()
-                .map(|artifact| Self::parse(artifact, &sample.scope))
-                .transpose()?;
-            let next = accumulate(base.as_ref(), sample);
-            let artifact =
-                self.build(&next, current.as_ref().map(|artifact| &artifact.version_id))?;
-            let expected = current.as_ref().map(|artifact| artifact.version_id.clone());
-            match self.store.append_current_compared(
-                &[artifact],
-                self.schemas,
-                &[(subject.clone(), schema.clone(), expected)],
-            ) {
-                Ok(()) => return Ok(next),
-                Err(StoreError::IdempotencyConflict) => continue,
-                Err(error) => return Err(ResourceError::Store(error)),
+            match attempt() {
+                Err(ResourceError::Store(StoreError::IdempotencyConflict)) => continue,
+                result => return result,
             }
         }
         Err(ResourceError::Contended {
-            scope: sample.scope.clone(),
+            scope: scope.clone(),
         })
     }
 

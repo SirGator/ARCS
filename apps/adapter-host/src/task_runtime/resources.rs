@@ -95,7 +95,7 @@ impl TaskRuntime {
         sample.context_tokens = usage.output_tokens.unwrap_or(0);
         sample.wall_clock_ms = usage.latency_ms.unwrap_or(0);
         sample.reported_by = Some("arcs.adapter-host".into());
-        self.record_resource_sample(host, sample)
+        self.record_resource_sample(host, &sample)
     }
 
     /// Meldet einen Modellaufruf, der ohne Ergebnis endete.
@@ -112,17 +112,19 @@ impl TaskRuntime {
         let mut sample = ResourceSample::new(self.task_scope(sequence));
         sample.model_calls = 1;
         sample.reported_by = Some("arcs.adapter-host".into());
-        self.record_resource_sample(host, sample)
+        self.record_resource_sample(host, &sample)
     }
 
     /// Schreibt eine Probe in den Geltungsbereich der Tätigkeit und in den
     /// gemeinsam genutzten Dienst.
-    fn record_resource_sample(&self, host: &Host, sample: ResourceSample) -> Result<(), HostError> {
-        let meter = self.resource_meter(host);
-        meter.record(&sample).map_err(HostError::Resource)?;
-        let mut service = sample;
-        service.scope = self.service_scope();
-        meter.record(&service).map_err(HostError::Resource)?;
+    fn record_resource_sample(
+        &self,
+        host: &Host,
+        sample: &ResourceSample,
+    ) -> Result<(), HostError> {
+        self.resource_meter(host)
+            .record_task_and_service(sample, &self.service_scope())
+            .map_err(HostError::Resource)?;
         Ok(())
     }
 
