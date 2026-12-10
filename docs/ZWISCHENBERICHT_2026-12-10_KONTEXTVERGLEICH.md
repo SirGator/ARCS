@@ -92,9 +92,64 @@ Alle zwölf Läufe bestätigten acht zusätzliche Solveraufrufe und acht
 korrekte Ergebnisse. Die Zahl der Aufrufe blieb beim Neustart jeweils
 konstant. [Einzelmessungen im JSONL-Format](MESSWERTE_2026-12-10_KONTEXTDURCHSATZ.jsonl)
 
+## Gleichzeitige CPU-Arbeit bei gleicher Solverzahl
+
+Je Welle bearbeiteten zwei, vier oder acht unabhängige Solverprozesse
+unterschiedliche Zahlen. Gleichzeitig warteten ebenso viele bereits fertige
+Aufgaben auf Prüfung. Beide Betriebsarten erhielten dieselben Zahlen und
+dieselbe Anzahl einthreadiger Solver. Ein gemeinsamer Host nahm eine Eingabe
+für alle Routen an. Bei getrennten Hosts erfolgte eine Einreichung pro Host.
+Die Zeit bis zur Zulassung schließt diesen Unterschied ein.
+
+Jeder Solver zählt für eine Zahl ab 2 000 000 alle teilerfremden positiven
+ganzen Zahlen bis zu ihrem Wert. Die eigentliche Berechnung beginnt,
+sobald alle Solver ihren Auftrag empfangen haben und der Benchmark sie
+gemeinsam freigibt. Er prüft die gespeicherten Ergebnisse unabhängig anhand
+der Primfaktorzerlegung, die Anzahl der Aufrufe und die Identitäten der
+wartenden Kontexte. Die Prozess-CPU-Zeit schließt das Warten auf die
+Freigabe aus.
+
+Der Vergleich verwendet die Release-Binaries und das Skript aus Commit
+`eb87485` auf der oben beschriebenen Maschine.
+
+```bash
+cargo build --locked --release --bins -p arcs-host -p arcs-json-input -p arcs-example-reasoner
+python3 apps/adapter-host/benchmarks/parallel_solver_scaling.py \
+  --bin-dir target/release --lanes 2 4 8 --repeats 3 > parallel-solvers.jsonl
+```
+
+Die Tabelle zeigt Mediane aus drei Wiederholungen. PSS umfasst die Hosts und
+alle ihre Adapterprozesse, gemessen nach Zulassung aller Aufträge und vor
+dem gemeinsamen Start der Berechnung. Die letzte Spalte reicht vom Startsignal
+bis zum letzten Monitorbericht mit allen prüfbaren Ergebnissen.
+
+| Solver | Hosts | PSS vor Rechenstart (MiB) | Eingabe bis alle zugelassen (ms) | Rechenfenster (ms) | Summe CPU-Zeit / Rechenfenster | Freigabe bis alle Ergebnisse sichtbar (ms) |
+| ---: | --- | ---: | ---: | ---: | ---: | ---: |
+| 2 | gemeinsam | 30,8 | 420 | 140 | 1,97 | 579 |
+| 2 | getrennt | 34,2 | 491 | 140 | 1,94 | 498 |
+| 4 | gemeinsam | 42,0 | 810 | 151 | 3,93 | 1 163 |
+| 4 | getrennt | 52,2 | 649 | 171 | 3,88 | 534 |
+| 8 | gemeinsam | 63,8 | 1 311 | 160 | 7,65 | 1 938 |
+| 8 | getrennt | 86,1 | 1 045 | 180 | 7,54 | 653 |
+
+Alle 84 Ergebnisse aus 18 Wellen stimmten mit der unabhängigen Berechnung
+überein. Bei acht Solvern belegte die kumulierte Prozess-CPU-Zeit in allen
+drei Läufen des gemeinsamen Hosts mindestens acht gleichzeitig rechnende
+Prozesse. Bei den getrennten Hosts lag diese konservative Untergrenze je
+Durchlauf bei acht, sechs und acht. Der gemeinsame Host benötigte im Median
+22,4 MiB weniger PSS. Bis alle Ergebnisse im Monitor sichtbar waren,
+vergingen ab Rechenfreigabe 1,94 s im gemeinsamen Host und 0,65 s in
+den getrennten Hosts. Die Messung erfasst dabei auch Verarbeitung und
+Berichterstellung nach der Berechnung. [Einzelmessungen und Solver-Traces](MESSWERTE_2026-12-10_PARALLELE_SOLVER.jsonl)
+
+Die Solver-Fixture, der Topologievergleich und die PSS-Erfassung wurden als
+abgegrenzter Implementierungsauftrag bearbeitet. Die Integration prüfte
+den Standardlauf, den Kontrollwert für die Eulersche Phi-Funktion und die
+Release-Messungen beider Topologien.
+
 ## Reichweite
 
-Der Versuch bildet wartende Prüfentscheidungen und die Bearbeitung zusätzlicher
-CPU-Aufgaben mit einem aktiven Solver ab. Für die vollständige Abnahme von TEST-12 stehen Messungen
-mit gleichzeitig aktiven Solvern, der Fairness bei gemischten Prioritäten,
-VRAM, Modelltoken und Kosten noch aus. Die Rohwerte dienen dem Vergleich auf derselben Maschine.
+Der Vergleich deckt wartende Prüfentscheidungen, eine interaktive CPU-Route
+und parallele CPU-Solver ab. Für TEST-12 stehen unter anderem interaktive
+Anfragen bei ausgelasteten Solvern, Fairness bei gemischten Prioritäten sowie
+Messungen von VRAM, Modelltoken und Kosten aus.
