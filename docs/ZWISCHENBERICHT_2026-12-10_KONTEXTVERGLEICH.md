@@ -58,9 +58,28 @@ In jedem der 24 Läufe blieb die Zahl der Aufrufe über den Neustart konstant.
 Die zusätzliche Aufgabe erzeugte jeweils genau einen weiteren Solveraufruf
 und ein korrektes Ergebnis. [Einzelmessungen im JSONL-Format](MESSWERTE_2026-12-10_KONTEXTVERGLEICH.jsonl)
 
+## Durchsatz bei mehreren Eingaben
+
+Mit `--interactive-jobs` erhält der zuständige Host eine Folge verschiedener
+Aufgaben. In beiden Betriebsarten ist für diese Folge genau ein Solverplatz
+konfiguriert. Damit bleibt die verfügbare Ausführungskapazität gleich,
+während sich die wartenden Hintergrundaufgaben auf einen oder mehrere Hosts
+verteilen. Der Lauf vergleicht die bearbeiteten Eingaben je Solver mit den
+eingereichten Werten und prüft das numerische Ergebnis jeder Aufgabe.
+
+```bash
+python3 apps/adapter-host/benchmarks/context_scaling.py \
+  --bin-dir target/release --sizes 1 8 --interactive-jobs 8 --repeats 3 \
+  --timeout 60 > context-batch.jsonl
+```
+
+Der Durchsatz zählt die fertigen interaktiven Aufgaben pro Sekunde vom
+Beginn der ersten Einreichung bis zum Monitorbericht über die letzte
+fertige Aufgabe. Die Status-CLI wird separat gemessen.
+
 ## Reichweite
 
-Der Versuch bildet wartende Prüfentscheidungen und eine zusätzliche aktive
-CPU-Aufgabe ab. Für die vollständige Abnahme von TEST-12 stehen Messungen
-mit konkurrierenden aktiven Aufgaben, Durchsatz unter Last, VRAM, Modelltoken
-und Kosten noch aus. Die Rohwerte dienen dem Vergleich auf derselben Maschine.
+Der Versuch bildet wartende Prüfentscheidungen und die Bearbeitung zusätzlicher
+CPU-Aufgaben mit einem aktiven Solver ab. Für die vollständige Abnahme von TEST-12 stehen Messungen
+mit gleichzeitig aktiven Solvern, der Fairness bei gemischten Prioritäten,
+VRAM, Modelltoken und Kosten noch aus. Die Rohwerte dienen dem Vergleich auf derselben Maschine.

@@ -102,6 +102,14 @@ sowie Unternehmensfähigkeit. Sie beschreibt den angestrebten Zustand und
 ersetzt keine bestehende Anforderung. Die neuen Phasen EXT-0 sowie EXT-CTX bis
 EXT-BIZ stehen im [Implementierungsplan](docs/IMPLEMENTATION_PLAN.md).
 
+Arbeitsstände laufender und abgeschlossener Aufgaben lassen sich über
+`arcs-host --status-command` nach Rolle, Schutzstufe und Zweck abfragen.
+Die [Host-Anleitung](apps/adapter-host/README.md#arbeitsstände-abfragen)
+zeigt eine vollständige Anfrage. Der
+[Vergleich gemeinsamer und getrennter Hosts](docs/ZWISCHENBERICHT_2026-12-10_KONTEXTVERGLEICH.md)
+misst Speicherbedarf, Wiederanlaufzeit und Antwortzeiten für wartende
+Arbeitskontexte mit demselben lokalen Solver.
+
 Der [Gedächtnisabruf](apps/adapter-host/examples/artifact-memory.md) ergänzt
 Reasoning-Kontext aus dem gemeinsamen Artifact-Netz. Er begrenzt Suche und
 Payloadfelder und speichert die Auswahl für Wiederaufnahme und parallele Aufrufe.
