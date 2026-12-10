@@ -1,5 +1,7 @@
 //! Persistenz des Schedulers. Keine externen Aufrufe in Schreibtransaktionen.
 mod schema;
+#[cfg(test)]
+mod tests;
 
 use std::collections::HashSet;
 
@@ -17,6 +19,22 @@ pub(super) use schema::initialize;
 const SELECT: &str = "SELECT j.sequence,j.route_id,j.input_version,s.activation_json,
     s.accepted_at,s.not_before,s.event_cursor,s.released_at,s.wake_event_version,s.revision
     FROM runtime_job_schedules s JOIN runtime_jobs j ON j.sequence=s.sequence";
+
+static NEXT_EVENT_WAIT: std::sync::LazyLock<String> = std::sync::LazyLock::new(|| {
+    const CANDIDATE: &str = "SELECT sequence FROM runtime_jobs INDEXED BY runtime_pending_event
+        WHERE state='pending' AND has_open_event=1";
+    format!(
+        "{SELECT} WHERE s.released_at IS NULL AND s.event_adapter IS NOT NULL AND s.sequence = (
+            SELECT COALESCE(
+                ({CANDIDATE} AND sequence>cursor ORDER BY sequence LIMIT 1),
+                ({CANDIDATE} AND sequence<=cursor ORDER BY sequence LIMIT 1))
+            FROM runtime_scheduler WHERE singleton=1)"
+    )
+});
+
+const WAITING_INPUT_ADAPTERS: &str = "SELECT DISTINCT s.event_adapter
+    FROM runtime_jobs j INDEXED BY runtime_pending_event CROSS JOIN runtime_job_schedules s ON s.sequence=j.sequence
+    WHERE j.state='pending' AND j.has_open_event=1 AND s.released_at IS NULL AND s.event_adapter IS NOT NULL";
 
 struct SavedSchedule {
     sequence: u64,
@@ -151,8 +169,14 @@ impl Journal {
     pub(in crate::task_runtime) fn next_event_wait(
         &self,
     ) -> Result<Option<ScheduledTask>, HostError> {
-        self.connection.query_row(&format!("{SELECT} WHERE s.released_at IS NULL AND s.event_adapter IS NOT NULL AND j.state='pending' ORDER BY (j.sequence<=(SELECT cursor FROM runtime_scheduler WHERE singleton=1)),j.sequence LIMIT 1"),[],read)
-            .optional().map_err(db)?.map(SavedSchedule::decode).transpose()
+        self.connection
+            .prepare_cached(&NEXT_EVENT_WAIT)
+            .map_err(db)?
+            .query_row([], read)
+            .optional()
+            .map_err(db)?
+            .map(SavedSchedule::decode)
+            .transpose()
     }
 
     pub(in crate::task_runtime) fn record_event_scan(
@@ -177,7 +201,10 @@ impl Journal {
     pub(in crate::task_runtime) fn waiting_input_adapters(
         &self,
     ) -> Result<HashSet<AdapterId>, HostError> {
-        let mut query = self.connection.prepare("SELECT DISTINCT s.event_adapter FROM runtime_job_schedules s JOIN runtime_jobs j ON j.sequence=s.sequence WHERE s.released_at IS NULL AND s.event_adapter IS NOT NULL AND j.state='pending'").map_err(db)?;
+        let mut query = self
+            .connection
+            .prepare_cached(WAITING_INPUT_ADAPTERS)
+            .map_err(db)?;
         query
             .query_map([], |row| row.get::<_, String>(0))
             .map_err(db)?

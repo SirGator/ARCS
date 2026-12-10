@@ -31,6 +31,8 @@ jobs:
         run: cargo build --locked --release --bins -p arcs-host -p arcs-json-input -p arcs-example-reasoner
       - name: Resume event-waiting tasks in a full journal
         run: python3 -B apps/adapter-host/benchmarks/event_resume.py --bin-dir target/release --sizes 8 32 > event-resume.jsonl
+      - name: Check SQLite work at 16384 tasks and validate journal migration
+        run: cargo test --locked --release -p arcs-host --lib task_runtime::journal::scheduling::tests -- --nocapture
       - name: Verify authorized status during parallel CPU work
         run: python3 apps/adapter-host/benchmarks/parallel_solver_scaling.py --bin-dir target/release --lanes 2 --repeats 1 --status-under-load > status-under-load.jsonl
       - name: Verify progress and results under mixed queue load
