@@ -10,7 +10,10 @@
 
 use arcs::core::SystemClock;
 use arcs::reasoning::general::ReasoningResult;
-use arcs::runtime::resources::{ResourceMeter, ResourceSample, ResourceScope, ResourceUsage};
+use arcs::runtime::resources::{
+    ResourceCoverage, ResourceMeter, ResourceObservations, ResourceSample, ResourceScope,
+    ResourceUsage,
+};
 use serde::Serialize;
 
 use super::{HostError, TaskRuntime};
@@ -38,6 +41,7 @@ pub struct ResourceReport {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub peak_vram_bytes: Option<u64>,
     pub samples: u64,
+    pub coverage: ResourceCoverage,
 }
 
 impl ResourceReport {
@@ -54,6 +58,7 @@ impl ResourceReport {
             peak_ram_bytes: usage.peak_ram_bytes,
             peak_vram_bytes: usage.peak_vram_bytes,
             samples: usage.samples,
+            coverage: usage.coverage,
         }
     }
 }
@@ -91,14 +96,7 @@ impl TaskRuntime {
     ) -> Result<(), HostError> {
         let mut usage = result.usage;
         if usage.dispatched {
-            self.liveness.note_model_call();
-            let mut sample = ResourceSample::new(self.task_scope(sequence));
-            sample.model_calls = 1;
-            sample.operations = 1;
-            sample.context_tokens = usage.output_tokens.unwrap_or(0);
-            sample.wall_clock_ms = usage.latency_ms.unwrap_or(0);
-            sample.reported_by = Some("arcs.adapter-host".into());
-            self.record_resource_sample(host, &sample)?;
+            self.record_model_call(host, sequence, usage.output_tokens, usage.latency_ms, true)?;
         }
         if self.has_task_budgets {
             if !usage.dispatched && self.journal.task_has_time_charge(request_id)? {
@@ -115,33 +113,30 @@ impl TaskRuntime {
         Ok(())
     }
 
-    /// Meldet einen Modellaufruf, der ohne Ergebnis endete.
-    ///
-    /// Die Laufzeit stammt aus derselben Messung wie der Versuchsbeleg.
-    /// Ohne validierte Antwort bleiben die Ausgabetoken unbekannt.
-    pub(super) fn record_failed_reasoning(
+    /// Bucht zugestellte Aufrufe für Aufgabe und Dienst. Eine validierte
+    /// Antwort zählt außerdem als abgeschlossene Operation.
+    pub(super) fn record_model_call(
         &self,
         host: &Host,
         sequence: u64,
+        output_tokens: Option<u64>,
         latency_ms: Option<u64>,
+        completed: bool,
     ) -> Result<(), HostError> {
         self.liveness.note_model_call();
         let mut sample = ResourceSample::new(self.task_scope(sequence));
         sample.model_calls = 1;
+        sample.operations = u64::from(completed);
+        sample.context_tokens = output_tokens.unwrap_or(0);
         sample.wall_clock_ms = latency_ms.unwrap_or(0);
         sample.reported_by = Some("arcs.adapter-host".into());
-        self.record_resource_sample(host, &sample)
-    }
-
-    /// Schreibt eine Probe in den Geltungsbereich der Tätigkeit und in den
-    /// gemeinsam genutzten Dienst.
-    fn record_resource_sample(
-        &self,
-        host: &Host,
-        sample: &ResourceSample,
-    ) -> Result<(), HostError> {
+        let observations = ResourceObservations {
+            context_tokens: output_tokens.is_some(),
+            wall_clock_ms: latency_ms.is_some(),
+            cost_micros: false,
+        };
         self.resource_meter(host)
-            .record_task_and_service(sample, &self.service_scope())
+            .record_task_and_service_observed(&sample, &self.service_scope(), observations)
             .map_err(HostError::Resource)?;
         Ok(())
     }

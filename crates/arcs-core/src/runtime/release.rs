@@ -18,7 +18,7 @@
 //! 4. **Herkunft.** Der Kontext erbt die Stufe seiner Quellen; eine
 //!    Herabstufung ohne Beleg bleibt abgelehnt.
 //!
-//! Was freigegeben wurde, wird als Beleg abgelegt (`arcs.information_release.v1`).
+//! Was freigegeben wurde, wird als Beleg abgelegt (`arcs.information_release.v2`).
 //! Der Beleg nennt die Regeln, den Zweck und die freigegebenen Verweise. Er
 //! nennt keine Nutzdaten: Der Dienst gibt Zustände und Verweise frei, nicht
 //! Inhalte.
@@ -46,7 +46,9 @@ use crate::store::{SqliteArtifactStore, StoreError};
 use serde::{Deserialize, Serialize};
 
 /// Vertrag des Freigabebelegs.
-pub const SCHEMA: &str = "arcs.information_release.v1";
+pub const SCHEMA: &str = "arcs.information_release.v2";
+/// Früherer Freigabebeleg ohne Angaben zur Messabdeckung.
+pub const SCHEMA_V1: &str = "arcs.information_release.v1";
 /// Erzeuger des Freigabebelegs.
 pub const PUBLISHER: &str = "arcs.runtime.release";
 
@@ -187,6 +189,19 @@ pub struct ReleasedEntry {
     pub operations: Vec<ReleasedOperation>,
 }
 
+/// Anzahl der für jede freigegebene Größe gemeldeten Proben.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ReleasedCoverage {
+    /// Zahl aller Proben einschließlich älterer Proben.
+    pub samples: u64,
+    pub context_tokens: u64,
+    pub wall_clock_ms: u64,
+    pub cost_micros: u64,
+    /// Ältere Proben ohne dokumentierte Abdeckung der Einzelwerte.
+    pub legacy_samples: u64,
+}
+
 /// Eine freigegebene Verbrauchsmessung.
 ///
 /// Die Messung ist eine Schätzung der Größe, kein Beleg für Fortschritt. Sie
@@ -204,6 +219,9 @@ pub struct ReleasedEstimate {
     pub wall_clock_ms: u64,
     /// Anfallende Kosten in Mikroeinheiten.
     pub cost_micros: u64,
+    /// Freigabebelege vor V2 enthalten keine Angabe zur Messabdeckung.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub coverage: Option<ReleasedCoverage>,
 }
 
 /// Die freigegebene Sicht.
@@ -510,11 +528,7 @@ impl<'a> ReleaseService<'a> {
         query: &ReleaseQuery,
         additional_sources: &mut Vec<(VersionId, Classification)>,
     ) -> Result<Option<ReleasedEstimate>, ReleaseError> {
-        let Some(artifact) = self.store.current(
-            &scope.subject(),
-            &SchemaId(crate::runtime::resources::SCHEMA.into()),
-        )?
-        else {
+        let Some(artifact) = ResourceMeter::current_artifact(self.store, scope)? else {
             return Ok(None);
         };
         if !query.allows(&artifact.security) {
@@ -621,24 +635,39 @@ impl<'a> ReleaseService<'a> {
         };
         // Eine konkurrierende Anfrage desselben Empfängers kann denselben
         // Stand gelesen haben. Nur der Beleg wird dann neu versioniert.
+        let legacy_schema = SchemaId(SCHEMA_V1.into());
         for _ in 0..8 {
             let current = self.store.current(&subject, &schema.id)?;
-            if let Some(previous) = &current {
+            let legacy = self.store.current(&subject, &legacy_schema)?;
+            // Both schemas share one append-only artifact identity. Guard both
+            // heads while assigning the next version and inheriting its label.
+            if let Some(previous) = current
+                .iter()
+                .chain(&legacy)
+                .max_by_key(|head| head.version)
+            {
                 artifact.version = previous.version + 1;
                 artifact.version_id =
                     VersionId(format!("{}:v{}", artifact.artifact_id.0, artifact.version));
                 artifact.security.declared =
                     Some(classification.strongest(previous.security.effective()));
             }
-            let expected = (
-                subject.clone(),
-                schema.id.clone(),
-                current.map(|record| record.version_id),
-            );
+            let expected = [
+                (
+                    subject.clone(),
+                    schema.id.clone(),
+                    current.map(|record| record.version_id),
+                ),
+                (
+                    subject.clone(),
+                    legacy_schema.clone(),
+                    legacy.map(|record| record.version_id),
+                ),
+            ];
             match self.store.append_current_compared(
                 std::slice::from_ref(&artifact),
                 self.schemas,
-                &[expected],
+                &expected,
             ) {
                 Ok(()) => return Ok(artifact.version_id),
                 Err(StoreError::IdempotencyConflict) => continue,
@@ -686,6 +715,13 @@ fn released_estimate(context_id: &str, usage: &ResourceUsage) -> ReleasedEstimat
         model_calls: usage.model_calls,
         wall_clock_ms: usage.wall_clock_ms,
         cost_micros: usage.cost_micros,
+        coverage: Some(ReleasedCoverage {
+            samples: usage.samples,
+            context_tokens: usage.coverage.context_tokens,
+            wall_clock_ms: usage.coverage.wall_clock_ms,
+            cost_micros: usage.coverage.cost_micros,
+            legacy_samples: usage.coverage.legacy_samples,
+        }),
     }
 }
 

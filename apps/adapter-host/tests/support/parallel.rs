@@ -37,7 +37,7 @@ for line in sys.stdin:
      parents=[i['payload'] for i in inv['context'] if i['schema_id']==c.get('parent_schema_id','arcs.solution_candidate.nearest.v1')]
      assert parents and all(set(p)=={'value'} for p in parents),'unexpected dependency payload fields'
      payload={'value':sum(p['value'] for p in parents),'distance':0}
-    reply={'type':'reasoning_result_v2','response':{'invocation_id':key,'request_id':inv['request_id'],'status':'solved','candidates':[{'schema_id':inv['target_schema_id'],'required_capabilities':[],'referenced_versions':[i['version_id'] for i in inv['context']],'payload':payload}],'trace':{'method':inv['method'],'implementation':'parallel-test-peer','version':'1','iterations':None,'output_tokens':None,'details':{}}}}
+    reply={'type':'reasoning_result_v2','response':{'invocation_id':key,'request_id':inv['request_id'],'status':'solved','candidates':[{'schema_id':inv['target_schema_id'],'required_capabilities':[],'referenced_versions':[i['version_id'] for i in inv['context']],'payload':payload}],'trace':{'method':inv['method'],'implementation':'parallel-test-peer','version':'1','iterations':None,'output_tokens':c.get('output_tokens'),'details':{}}}}
     if c.get('mode')=='no_solution': reply['response']['status']='no_solution';reply['response']['candidates']=[]
     if c.get('mode')=='many': reply['response']['candidates']*=2
     with db: db.execute('INSERT INTO results VALUES(?,?,?)',(key,raw,json.dumps(reply)))

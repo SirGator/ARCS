@@ -1,3 +1,5 @@
+#[path = "coverage_tests.rs"]
+mod coverage_tests;
 #[path = "purpose_tests.rs"]
 mod purpose_tests;
 

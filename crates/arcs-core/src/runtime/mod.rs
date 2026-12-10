@@ -23,8 +23,9 @@ pub use liveness::{
 };
 pub use ownership::{LeaseState, OwnershipError, OwnershipService, TaskLease};
 pub use resources::{
-    BudgetDimension, BudgetRemaining, BudgetVerdict, ResourceError, ResourceMeter, ResourceSample,
-    ResourceScope, ResourceScopeKind, ResourceUsage,
+    BudgetDimension, BudgetRemaining, BudgetVerdict, ResourceCoverage, ResourceError,
+    ResourceMeter, ResourceObservations, ResourceSample, ResourceScope, ResourceScopeKind,
+    ResourceUsage,
 };
 pub use routing::*;
 pub use work_context::*;

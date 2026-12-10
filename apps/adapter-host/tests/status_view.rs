@@ -163,7 +163,7 @@ fn a_background_task_stays_alive_while_the_same_instance_answers_a_personal_requ
         .get(&arcs::core::VersionId(report.receipt_version_id.clone()))
         .unwrap()
         .expect("the release receipt is stored");
-    assert_eq!(receipt.schema_id.0, "arcs.information_release.v1");
+    assert_eq!(receipt.schema_id.0, arcs::runtime::release::SCHEMA);
     assert!(receipt.payload.get("entries").is_some());
     assert!(!receipt.payload.to_string().contains("private_note"));
 
@@ -272,7 +272,7 @@ fn an_authorised_query_crosses_roles_and_an_unauthorised_one_sees_nothing() {
     // Ablehnung ist selbst ein Beleg – er darf die fremde Tätigkeit weder
     // nennen noch mit ihr verknüpfen.
     for committed in host.store().committed_after(0).unwrap() {
-        if committed.artifact.schema_id.0 != "arcs.information_release.v1" {
+        if committed.artifact.schema_id.0 != arcs::runtime::release::SCHEMA {
             continue;
         }
         let text = committed.artifact.payload.to_string();
@@ -350,6 +350,15 @@ fn the_release_receipt_names_the_rules_that_were_applied() {
     assert_eq!(
         report.estimates[0].scope,
         format!("task:{}", entry.context_id)
+    );
+    // The test peer returns a response without token or cost measurements.
+    assert_eq!(
+        receipt["estimates"][0]["coverage"],
+        serde_json::json!({"samples":1,"context_tokens":0,"wall_clock_ms":1,"cost_micros":0,"legacy_samples":0})
+    );
+    assert_eq!(
+        receipt["estimates"][0],
+        serde_json::to_value(&report.estimates[0]).unwrap()
     );
     let scope =
         arcs::runtime::resources::ResourceScope::runtime_task("parallel-test", entry.task_sequence);

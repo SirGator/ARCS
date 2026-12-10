@@ -1,4 +1,5 @@
 use super::*;
+mod coverage;
 
 use crate::core::{Artifact, SubjectId};
 
@@ -245,7 +246,7 @@ fn a_foreign_artifact_in_the_same_slot_is_rejected() {
         version_id: VersionId("resource:task:99:v1".into()),
         version: 1,
         artifact_type: "resource_usage".into(),
-        schema_id: SchemaId(SCHEMA.into()),
+        schema_id: SchemaId(SCHEMA_V1.into()),
         schema_version: 1,
         created_at: "2026-11-28T08:00:00Z".into(),
         created_by: Actor {
@@ -296,7 +297,7 @@ fn an_artifact_of_another_producer_is_rejected() {
         version_id: VersionId(format!("{}:v1", scope.subject().0)),
         version: 1,
         artifact_type: "resource_usage".into(),
-        schema_id: SchemaId(SCHEMA.into()),
+        schema_id: SchemaId(SCHEMA_V1.into()),
         schema_version: 1,
         created_at: "2026-11-28T08:00:00Z".into(),
         created_by: Actor {
@@ -466,8 +467,12 @@ fn conflicting_service_version_rolls_back_the_task_append() {
     // The pair passes both current-head comparisons and collides during the second append.
     let shadow = meter
         .build(
-            &accumulate(Some(&service_before), &service_sample),
-            Some(&service_before.version_id),
+            &accumulate(
+                Some(&service_before),
+                &service_sample,
+                ResourceObservations::default(),
+            ),
+            store.get(&service_before.version_id).unwrap().as_ref(),
         )
         .unwrap();
     store.append(&shadow, &schemas).unwrap();
@@ -565,6 +570,7 @@ fn concurrent_tasks_share_one_service_total_after_reopening() {
     assert_eq!(history.len(), 6);
     let usage = meter.usage(&service).unwrap().unwrap();
     assert_eq!(usage.context_tokens, 90);
+    assert_eq!(usage.coverage.context_tokens, 6);
     assert_eq!(usage.model_calls, 6);
     assert_eq!(usage.samples, 6);
     assert_eq!(usage.version, 6);
@@ -572,3 +578,5 @@ fn concurrent_tasks_share_one_service_total_after_reopening() {
     drop(store);
     std::fs::remove_file(path).unwrap();
 }
+
+mod budget_coverage;

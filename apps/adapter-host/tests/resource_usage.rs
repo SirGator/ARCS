@@ -1,4 +1,6 @@
 //! Nachweis der Verbrauchsmessung: eine Instanz, mehrere Tätigkeiten, ein Zähler.
+#[path = "support/parallel.rs"]
+mod parallel_support;
 mod support;
 use arcs_host::Host;
 use arcs_host::task_runtime::{RuntimeConfig, TaskRuntime};
@@ -150,7 +152,7 @@ fn a_task_reports_its_measured_consumption() {
         host.store()
             .current(
                 &subject,
-                &arcs::core::SchemaId("arcs.resource_usage.v1".into())
+                &arcs::core::SchemaId(arcs::runtime::resources::SCHEMA.into())
             )
             .unwrap()
             .is_some()
@@ -323,5 +325,166 @@ fn a_task_without_a_finished_call_reports_no_consumption() {
     let service = arcs::runtime::resources::ResourceScope::service("resource-runtime");
     assert!(usage_of(&host, service).is_none());
     assert!(runtime.resource_usages(&host).unwrap().is_empty());
+    host.shutdown().unwrap();
+}
+
+#[test]
+fn coverage_distinguishes_reported_zero_from_missing_and_survives_replay() {
+    use arcs::adapters::{AdapterId, CapabilityId, CapabilityRef};
+    use arcs::reasoning::attempts::AttemptQuery;
+    use arcs::runtime::resources::{ResourceCoverage, ResourceScope};
+    use arcs_host::task_runtime::queue::{TaskQueueQuery, TaskQueueScope};
+
+    fn finish(host: &mut Host, runtime: &mut TaskRuntime) {
+        let deadline = Instant::now() + Duration::from_secs(30);
+        loop {
+            runtime.tick(host).unwrap();
+            let report = runtime.report(0).unwrap();
+            if report.ready_for_review == 3 && report.failed_jobs == 1 {
+                return;
+            }
+            assert!(Instant::now() < deadline, "{report:?}");
+            std::thread::sleep(Duration::from_millis(3));
+        }
+    }
+
+    let f = parallel_support::Fixture::new();
+    let cases = [
+        ("measured", Some(13)),
+        ("zero", Some(0)),
+        ("missing", None),
+        ("failed", None),
+    ];
+    for (id, tokens) in cases {
+        f.peer(id, if id == "failed" { "fail" } else { "normal" }, false);
+        f.route(id, id);
+        let mut profile = f.read(&format!("{id}.json"));
+        profile["output_tokens"] = json!(tokens);
+        f.write(&format!("{id}.json"), profile);
+        let grant = format!("{id}-grant.json");
+        let mut config = f.read(&grant);
+        config["reasoning_limits_v2"]["resources"]["max_output_tokens"] = json!(64);
+        f.write(&grant, config);
+    }
+    let mut config = f.read("runtime.json");
+    for route in config["routes"].as_array_mut().unwrap() {
+        route["budget"]["max_output_tokens"] = json!(64);
+    }
+    f.write("runtime.json", config);
+
+    let (mut host, mut runtime) = f.open();
+    finish(&mut host, &mut runtime);
+    let attempts = host
+        .reasoning_attempts(&AttemptQuery {
+            capabilities: cases
+                .iter()
+                .map(|(id, _)| CapabilityRef {
+                    adapter_id: AdapterId((*id).into()),
+                    capability_id: CapabilityId("solution.propose".into()),
+                })
+                .collect(),
+            after_sequence: 0,
+            limit: cases.len(),
+        })
+        .unwrap()
+        .attempts;
+    assert_eq!(attempts.len(), cases.len());
+    let tasks = runtime
+        .task_queue(TaskQueueQuery {
+            scope: TaskQueueScope::All,
+            after_sequence: 0,
+            through_sequence: None,
+            limit: 4,
+        })
+        .unwrap()
+        .tasks;
+    assert_eq!(tasks.len(), cases.len());
+    let mut snapshots = Vec::new();
+    let mut total_latency = 0;
+    for (id, tokens) in cases {
+        let sequence = tasks.iter().find(|t| t.route_id == id).unwrap().sequence;
+        let usage = usage_of(
+            &host,
+            ResourceScope::runtime_task("parallel-test", sequence),
+        )
+        .unwrap();
+        let attempt = &attempts
+            .iter()
+            .find(|entry| entry.attempt.capability.adapter_id.0 == id)
+            .unwrap()
+            .attempt;
+        let latency = attempt
+            .host_completion_latency_ms
+            .expect("the host timed the dispatched call");
+        assert_eq!(usage.model_calls, 1, "{id}");
+        assert_eq!(usage.samples, 1, "{id}");
+        assert_eq!(usage.context_tokens, tokens.unwrap_or(0), "{id}");
+        assert_eq!(usage.wall_clock_ms, latency, "{id}");
+        assert_eq!(usage.cost_micros, 0, "{id}");
+        assert_eq!(
+            usage.coverage,
+            ResourceCoverage {
+                context_tokens: u64::from(tokens.is_some()),
+                wall_clock_ms: 1,
+                cost_micros: 0,
+                legacy_samples: 0
+            },
+            "{id}"
+        );
+        total_latency += latency;
+        snapshots.push(usage);
+    }
+    let service = usage_of(&host, ResourceScope::service("parallel-test")).unwrap();
+    assert_eq!((service.model_calls, service.samples), (4, 4));
+    assert_eq!(
+        (
+            service.context_tokens,
+            service.wall_clock_ms,
+            service.cost_micros
+        ),
+        (13, total_latency, 0)
+    );
+    assert_eq!(
+        service.coverage,
+        ResourceCoverage {
+            context_tokens: 2,
+            wall_clock_ms: 4,
+            cost_micros: 0,
+            legacy_samples: 0
+        }
+    );
+    snapshots.push(service);
+    let reports = runtime.resource_usages(&host).unwrap();
+    assert_eq!(reports.len(), snapshots.len());
+    for usage in &snapshots {
+        let report = reports
+            .iter()
+            .find(|r| r.kind == usage.scope.kind.as_str() && r.id == usage.scope.id)
+            .unwrap();
+        assert_eq!(report.coverage, usage.coverage);
+    }
+    host.shutdown().unwrap();
+    drop((runtime, host));
+
+    // Both successful and failed Core receipts survived the lost local checkpoints.
+    let journal = rusqlite::Connection::open(f.directory.join("runtime.sqlite")).unwrap();
+    assert_eq!(
+        journal
+            .execute(
+                "UPDATE runtime_jobs SET state='running',result_json=NULL,error=NULL",
+                []
+            )
+            .unwrap(),
+        cases.len()
+    );
+    drop(journal);
+    let (mut host, mut runtime) = f.open();
+    finish(&mut host, &mut runtime);
+    for usage in snapshots {
+        assert_eq!(usage_of(&host, usage.scope.clone()).unwrap(), usage);
+    }
+    for (id, _) in cases {
+        assert_eq!(f.count(id, "attempts"), 1, "{id}");
+    }
     host.shutdown().unwrap();
 }
