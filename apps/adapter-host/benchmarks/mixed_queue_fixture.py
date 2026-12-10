@@ -100,7 +100,7 @@ def solve(invocation, directory):
     with (peer / "attempts.jsonl").open("a", encoding="utf-8") as output:
         output.write(json.dumps(metadata) + "\n")
     publish_once(peer / f"{job_id}.admitted.json", metadata)
-    gate = directory / "dispatch.gate"
+    gate = peer / f"{job_id}.release" if (directory / "individual.gates").exists() else directory / "dispatch.gate"
     deadline = time.monotonic() + invocation["budget"]["max_runtime_ms"] / 1000
     while not gate.exists():
         if time.monotonic() >= deadline:
