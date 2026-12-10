@@ -18,10 +18,12 @@ for line in sys.stdin:
  if kind=='hello':
   caps=[{'id':'solution.propose','contract':{'kind':'reason','emits':['arcs.solution_candidate.nearest.v1']},'required_permissions':['reason.compute']}]
   if c.get('observe'): caps.append({'id':'status','contract':{'kind':'observe','emits':['arcs.task.nearest.v1']},'required_permissions':['observe.read']})
+  caps.extend(c.get('extra_capabilities', []))
   reply={'type':'manifest','manifest':{'protocol_version':1,'adapter_id':c['id'],'adapter_version':'1','capabilities':caps}}
  elif kind=='reason_v2':
   inv=m['invocation']; key=inv['invocation_id']; raw=json.dumps(inv,sort_keys=True)
-  with db: db.execute('INSERT INTO attempts VALUES(?)',(key,))
+  with db: ordinal=db.execute('INSERT INTO attempts VALUES(?)',(key,)).lastrowid
+  marker=c['id']+(f'.{ordinal}' if c.get('mode')=='gate_each' else '')
   if c.get('mode')=='fail':
    reply={'type':'error','code':'unavailable','message':c.get('failure_message','injected component failure'),'retryable':True}
   else:
@@ -41,8 +43,24 @@ for line in sys.stdin:
     if c.get('mode')=='no_solution': reply['response']['status']='no_solution';reply['response']['candidates']=[]
     if c.get('mode')=='many': reply['response']['candidates']*=2
     with db: db.execute('INSERT INTO results VALUES(?,?,?)',(key,raw,json.dumps(reply)))
-   (root/(c['id']+'.started')).write_text(key)
-   while c.get('mode')=='gate' and not (root/(c['id']+'.release')).exists(): time.sleep(.005)
+   (root/(marker+'.started')).write_text(key)
+   while c.get('mode') in ('gate','gate_each') and not (root/(marker+'.release')).exists(): time.sleep(.005)
+   if c.get('fail_after_gate'):
+    reply={'type':'error','code':'unavailable','message':'failed after gate','retryable':True}
+ elif kind=='begin_input_data':
+  assert [i['reference']['id'] for i in m['inputs']]==['sample']
+  reply={'type':'input_data_ready','invocation_id':m['invocation_id']}
+ elif kind=='input_data_chunk':
+  assert m['bytes']==[42] and m['offset']==0
+  reply={'type':'input_data_stored','invocation_id':m['invocation_id'],'name':m['name'],'next_offset':1}
+ elif kind=='read_data':
+  assert m['request']['reference']['id']=='sample' and m['request']['offset']==0
+  reply={'type':'data_chunk','chunk':{'reference_id':'sample','offset':0,'bytes':[42]}}
+ elif kind=='poll' and c.get('frame_source') and n>=1:
+  reply={'type':'idle'}
+ elif kind=='poll' and c.get('frame_source'):
+  n+=1
+  reply={'type':'observation','message_id':str(n),'observation':{'capability_id':'frame.observe','external_subject':'frame','external_reference':str(n),'payload':{'frame':{'id':'sample','size_bytes':1,'media_type':'application/octet-stream'}}}}
  elif kind=='poll':
   n+=1
   reply={'type':'observation','message_id':str(n),'observation':{'capability_id':'status','external_subject':'status','external_reference':str(n),'payload':{'values':[n],'target':n}}}
@@ -50,7 +68,7 @@ for line in sys.stdin:
  elif kind=='shutdown': reply={'type':'bye'}
  else: raise RuntimeError(kind)
  print(json.dumps({'protocol_version':1,'request_id':p['request_id'],'message':reply}),flush=True)
- if kind=='reason_v2' and c.get('signal_reply'): (root/(c['id']+'.emitted')).touch()
+ if kind=='reason_v2' and c.get('signal_reply'): (root/(marker+'.emitted')).touch()
  if kind=='shutdown': break
 "#;
 

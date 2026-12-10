@@ -718,9 +718,9 @@ fn a_failed_paused_response_survives_a_lost_queue_update_and_is_not_implicitly_r
     let f = Fixture::new();
     f.peer("a", "gate", false);
     f.route("main", "a");
-    let path = f.directory.join("peer.py");
-    let source = std::fs::read_to_string(&path).unwrap();
-    std::fs::write(path,source.replace(" elif kind=='poll':", "   reply={'type':'error','code':'unavailable','message':'failed after gate','retryable':True}\n elif kind=='poll':")).unwrap();
+    let mut profile = f.read("a.json");
+    profile["fail_after_gate"] = json!(true);
+    f.write("a.json", profile);
     let (mut host, mut runtime) = f.open();
     until(&mut host, &mut runtime, |_, _| f.started("a"));
     pause(&mut runtime, &mut host, 1, "pause");

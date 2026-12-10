@@ -1,5 +1,7 @@
 #[path = "support/parallel.rs"]
 mod parallel_support;
+#[path = "task_priorities/physical_admissions.rs"]
+mod physical_admissions;
 #[path = "support/plans.rs"]
 mod plan_support;
 mod support;
