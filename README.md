@@ -679,6 +679,20 @@ let reduction = WorldReducer::new()
 
 ## Entwicklung
 
+Bei Änderungen an Host, Core oder Adaptern läuft auf GitHub ein früher
+Benchmark mit den Release-Binaries. Ein Szenario fragt den Arbeitsstand
+während paralleler CPU-Arbeit ab. Das zweite füllt die Aufgabenqueue,
+speist interaktive und Hintergrundaufträge nach und öffnet anschließend
+denselben Store erneut. Der Lauf prüft die Ergebnisse am unabhängigen
+Rechenverfahren und zählt die tatsächlichen Adapteraufrufe.
+[Workflow für Runtime-Benchmarks](.github/workflows/runtime-benchmarks.yml)
+
+```bash
+cargo build --locked --release --bins -p arcs-host -p arcs-json-input -p arcs-example-reasoner
+python3 apps/adapter-host/benchmarks/mixed_queue.py --bin-dir target/release --policy compare
+python3 apps/adapter-host/benchmarks/parallel_solver_scaling.py --bin-dir target/release --lanes 2 --status-under-load
+```
+
 ```bash
 # Gesamte Testsuite
 cargo test --locked --workspace --all-targets
