@@ -240,9 +240,7 @@ impl TaskRuntime {
             constraints,
             budget: route.budget.clone(),
         };
-        let Some(result) =
-            self.reason_for_task(host, sequence, request, &[], route.memory.as_ref(), now)?
-        else {
+        let Some(result) = self.reason_for_task(host, sequence, request, &[], route, now)? else {
             return Ok(());
         };
         let completion = CompletedTask {

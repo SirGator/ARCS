@@ -62,6 +62,18 @@ impl InvocationState {
     pub fn version_id(&self) -> VersionId {
         VersionId(format!("{}:v{}", self.artifact_id.0, self.artifact_version))
     }
+    /// Letzter Dispatch ohne Abschluss. Beim Wiederanlauf gehört der
+    /// anschließende Unknown-Zustand weiterhin zu genau diesem Versuch.
+    pub fn unconfirmed_dispatch(&self) -> Option<VersionId> {
+        match self.status {
+            InvocationStatus::Dispatched => Some(self.version_id()),
+            InvocationStatus::Unknown => self
+                .artifact_version
+                .checked_sub(1)
+                .map(|version| VersionId(format!("{}:v{version}", self.artifact_id.0))),
+            _ => None,
+        }
+    }
 }
 
 /// Fehler an der persistierten Invocation-Grenze.

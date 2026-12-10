@@ -82,6 +82,9 @@ pub struct ReasoningRoute {
     /// Distinct Reasoning request IDs admitted for a task and its plan descendants.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub max_reasoning_requests: Option<u32>,
+    /// Kumulative Obergrenzen der Reasoning-Anfragen dieser Task-Sequenz.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub task_budget: Option<arcs::runtime::work_context::WorkBudget>,
     pub source: CapabilityRef,
     pub input_schema_id: SchemaId,
     pub payload_fields: Vec<String>,
@@ -240,6 +243,17 @@ pub(super) fn validate_route_contract(
         return Err(invalid(
             "route dependency transforms are reserved for compiled plans",
         ));
+    }
+    if let Some(budget) = route.task_budget {
+        budget
+            .validate()
+            .map_err(|error| invalid(format!("route {} task_budget: {error:?}", route.id)))?;
+        if budget.max_cost_micros != 0 {
+            return Err(invalid(format!(
+                "route {} task_budget.max_cost_micros needs a price bound before dispatch",
+                route.id
+            )));
+        }
     }
     let mut fields = HashSet::new();
     if !identifier(&route.id)

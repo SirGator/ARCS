@@ -154,6 +154,16 @@ fn a_replayed_result_reports_no_further_dispatch() {
                 "a replay must not claim a fresh dispatch"
             );
             assert_eq!(replay.usage.latency_ms, None);
+            assert_eq!(
+                crate::reasoning::attempts::completion_latency(
+                    &f.store,
+                    &f.schemas,
+                    &crate::core::SystemClock,
+                    &replay.result_version_id,
+                )
+                .unwrap(),
+                result.usage.latency_ms,
+            );
         }
         _ => panic!("cached result must not dispatch"),
     }

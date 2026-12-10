@@ -9,7 +9,7 @@
 //! Zuwachs, sodass ein Neustart den Stand fortschreibt, ohne ihn zu verlieren.
 
 use arcs::core::SystemClock;
-use arcs::reasoning::general::ReportedUsage;
+use arcs::reasoning::general::ReasoningResult;
 use arcs::runtime::resources::{ResourceMeter, ResourceSample, ResourceScope, ResourceUsage};
 use serde::Serialize;
 
@@ -86,16 +86,33 @@ impl TaskRuntime {
         &self,
         host: &Host,
         sequence: u64,
-        usage: ReportedUsage,
+        request_id: &str,
+        result: &ReasoningResult,
     ) -> Result<(), HostError> {
-        self.liveness.note_model_call();
-        let mut sample = ResourceSample::new(self.task_scope(sequence));
-        sample.model_calls = 1;
-        sample.operations = 1;
-        sample.context_tokens = usage.output_tokens.unwrap_or(0);
-        sample.wall_clock_ms = usage.latency_ms.unwrap_or(0);
-        sample.reported_by = Some("arcs.adapter-host".into());
-        self.record_resource_sample(host, &sample)
+        let mut usage = result.usage;
+        if usage.dispatched {
+            self.liveness.note_model_call();
+            let mut sample = ResourceSample::new(self.task_scope(sequence));
+            sample.model_calls = 1;
+            sample.operations = 1;
+            sample.context_tokens = usage.output_tokens.unwrap_or(0);
+            sample.wall_clock_ms = usage.latency_ms.unwrap_or(0);
+            sample.reported_by = Some("arcs.adapter-host".into());
+            self.record_resource_sample(host, &sample)?;
+        }
+        if self.has_task_budgets {
+            if !usage.dispatched && self.journal.task_has_time_charge(request_id)? {
+                usage.latency_ms = arcs::reasoning::attempts::completion_latency(
+                    host.store(),
+                    host.schemas(),
+                    &CLOCK,
+                    &result.result_version_id,
+                )
+                .map_err(HostError::Reasoning)?;
+            }
+            self.journal.settle_task_budget(request_id, usage)?;
+        }
+        Ok(())
     }
 
     /// Meldet einen Modellaufruf, der ohne Ergebnis endete.

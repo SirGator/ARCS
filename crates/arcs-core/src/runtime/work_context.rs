@@ -231,7 +231,7 @@ pub struct MemoryView {
 /// Ein leeres Budget bedeutet „kein eigener Verbrauch"; die wirksame Grenze
 /// entsteht weiterhin aus dem Grant des Adapters.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
+#[serde(default, deny_unknown_fields)]
 pub struct WorkBudget {
     pub max_model_calls: u32,
     pub max_tokens: u64,
@@ -523,7 +523,7 @@ impl<'a> WorkContextService<'a> {
                 )));
             }
         }
-        check_budget(&draft.budget)?;
+        draft.budget.validate()?;
         if draft.artifact_versions.len() > MAX_CONTEXT_ARTIFACTS {
             return Err(invalid("too many referenced artifacts"));
         }
@@ -564,16 +564,18 @@ fn check_text(field: &str, value: &str) -> Result<(), WorkContextError> {
     Ok(())
 }
 
-/// Prüft die Grenzen eines Budgets.
-fn check_budget(budget: &WorkBudget) -> Result<(), WorkContextError> {
-    if budget.max_model_calls > MAX_BUDGET_MODEL_CALLS
-        || budget.max_tokens > MAX_BUDGET_TOKENS
-        || budget.max_cost_micros > MAX_BUDGET_COST_MICROS
-        || budget.max_wall_clock_ms > MAX_BUDGET_WALL_CLOCK_MS
-    {
-        return Err(invalid("budget exceeds the allowed limits"));
+impl WorkBudget {
+    /// Prüft die Obergrenzen für einen vollständigen Arbeitskontext.
+    pub fn validate(&self) -> Result<(), WorkContextError> {
+        if self.max_model_calls > MAX_BUDGET_MODEL_CALLS
+            || self.max_tokens > MAX_BUDGET_TOKENS
+            || self.max_cost_micros > MAX_BUDGET_COST_MICROS
+            || self.max_wall_clock_ms > MAX_BUDGET_WALL_CLOCK_MS
+        {
+            return Err(invalid("budget exceeds the allowed limits"));
+        }
+        Ok(())
     }
-    Ok(())
 }
 
 /// Wendet eine Änderung auf den Payload an und meldet, ob sich etwas änderte.
@@ -694,7 +696,7 @@ fn apply_change(
             if *priority > 3 {
                 return Err(invalid("priority must be within 0..=3"));
             }
-            check_budget(budget)?;
+            budget.validate()?;
             let changed = payload.priority != *priority || payload.budget != *budget;
             payload.priority = *priority;
             payload.budget = *budget;
@@ -778,7 +780,7 @@ fn validate_payload(
     if payload.priority > 3 {
         return Err(invalid("priority must be within 0..=3"));
     }
-    check_budget(&payload.budget)?;
+    payload.budget.validate()?;
     if payload.artifact_versions.len() > MAX_CONTEXT_ARTIFACTS {
         return Err(invalid("too many referenced artifacts"));
     }

@@ -3,6 +3,55 @@ use super::*;
 use crate::store::database::{ArtifactMetadata, MetadataField};
 use crate::store::{ArtifactRelations, SqliteArtifactStore};
 
+/// Liest die ursprünglich gemessene Laufzeit eines gespeicherten Ergebnisses.
+/// Ältere Abschlüsse ohne gebundenen Versuchsbeleg liefern keinen Messwert.
+pub fn completion_latency(
+    store: &SqliteArtifactStore,
+    schemas: &SchemaRegistry,
+    clock: &dyn Clock,
+    result_version: &VersionId,
+) -> Result<Option<u64>, ReasoningError> {
+    let result = load(
+        store,
+        result_version,
+        &[MetadataField::value(
+            "invocation",
+            "$.payload.response.invocation_id",
+        )],
+    )?;
+    let invocation = result.fields["invocation"]
+        .as_str()
+        .ok_or_else(|| invalid("result lacks invocation identity"))?;
+    let Some(state) =
+        crate::runtime::InvocationService::new(store, schemas, clock).lookup(invocation)?
+    else {
+        return Err(invalid("missing reasoning invocation"));
+    };
+    if state.result_version.as_ref() != Some(result_version) {
+        return Err(invalid("reasoning invocation result changed"));
+    }
+    // Der Abschluss bindet seinen Request und optional den bei derselben
+    // Transaktion geschriebenen Attempt als zweiten Herkunftsbeleg.
+    let terminal = load(
+        store,
+        &state.version_id(),
+        &[MetadataField::value("attempt", "$.provenance.parents[1]")],
+    )?;
+    let Some(id) = terminal.fields["attempt"].as_str() else {
+        return Ok(None);
+    };
+    let artifact = store
+        .get(&VersionId(id.to_owned()))?
+        .ok_or_else(|| invalid("missing bound reasoning attempt"))?;
+    let record = read(store, schemas, &artifact)?;
+    match record.outcome {
+        AttemptOutcome::Response {
+            result_version_id, ..
+        } if &result_version_id == result_version => Ok(record.host_completion_latency_ms),
+        _ => Err(invalid("reasoning attempt result changed")),
+    }
+}
+
 /// Checks original request, dispatch, final state and (for a response) result.
 /// Untrusted artifacts with a similar payload are not execution evidence.
 pub fn read(

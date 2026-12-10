@@ -62,6 +62,46 @@ und die gespeicherte `receipt_version_id`. Eine Anfrage ohne sichtbare Arbeit
 liefert leere Listen und einen Beleg. Das optionale Feld `runtime_id` in der
 Anfrage begrenzt die Sicht auf eine Runtime.
 
+## Kumulatives Reasoning-Budget einer Aufgabe
+
+Eine Aufgabenroute kann zusätzlich zum Limit des einzelnen Aufrufs ein
+`task_budget` festlegen. Jede Task-Sequenz erhält das konfigurierte Budget.
+Für einen erzeugten Planschritt gilt die Einstellung seiner Routenvorlage.
+Das vorhandene `max_reasoning_requests` begrenzt weiterhin die verschiedenen
+Request-IDs eines gesamten Plans einschließlich seiner Kinder.
+
+Dieses Beispiel erlaubt pro Aufgabe vier Reasoning-Versuche mit insgesamt
+einem Budget von 2 000 Ausgabetoken und 30 000 ms Reasoning-Laufzeit.
+Für einen neuen Versuch muss die noch verfügbare Menge jeweils den
+Höchstwert des einzelnen Aufrufs decken.
+
+```json
+{
+  "task_budget": {
+    "max_model_calls": 4,
+    "max_tokens": 2000,
+    "max_wall_clock_ms": 30000
+  }
+}
+```
+
+Der Host reserviert vor dem Dispatch. Bei Erfolg gibt er belegbar ungenutzte
+Ausgabetoken und Laufzeit wieder frei. Fehlt bei einem Versuch die Messung,
+bleibt die jeweilige Reserve gebunden. Ein gespeichertes Ergebnis lässt sich
+erneut abholen. Muss der Host nach einem Abbruch eine Anfrage mit unklarem
+Ausgang erneut senden, braucht er Budget für einen weiteren Versuch.
+Ein freigegebener Goal-Schritt reserviert auch seine anschließende Bewertung,
+bevor er die Wirkung auslöst.
+
+Fehlende Dimensionen und der Wert `0` bedeuten unbegrenzt. Bei einem
+positiven Tokenlimit müssen die zugelassenen Anfragen ein eigenes
+`max_output_tokens` angeben. `max_wall_clock_ms` erfasst die Zeit der
+Reasoning-Aufrufe bis zur Abholung durch den Host. Holt dieser ein Ergebnis
+verspätet ab, kann der gemessene Zeitverbrauch seine Reservierung übersteigen.
+Eine weitere Anfrage muss dann in das verbleibende Budget passen. Fristen einschließlich Wartezeiten regelt
+`max_lifetime_ms`. Für `max_cost_micros` akzeptiert der Host bis zur
+Anbindung einer Preisquelle ausschließlich den Wert `0`.
+
 ## Konfigurationsformat
 
 ```json

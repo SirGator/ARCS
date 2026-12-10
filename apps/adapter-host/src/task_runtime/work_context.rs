@@ -108,7 +108,7 @@ impl TaskRuntime {
                 max_classification,
             },
             priority: route.priority,
-            budget: WorkBudget {
+            budget: route.task_budget.unwrap_or_else(|| WorkBudget {
                 max_model_calls: route.max_reasoning_requests.unwrap_or(0),
                 max_tokens: route
                     .budget
@@ -118,7 +118,7 @@ impl TaskRuntime {
                     .min(arcs::runtime::work_context::MAX_BUDGET_TOKENS),
                 max_cost_micros: 0,
                 max_wall_clock_ms: route.budget.max_runtime_ms,
-            },
+            }),
             artifact_versions: vec![input.version_id.clone()],
         }
     }

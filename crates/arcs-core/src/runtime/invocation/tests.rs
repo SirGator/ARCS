@@ -78,6 +78,19 @@ fn dispatched_invocation_is_marked_unknown_then_redispatched() {
     let recovered = reopened.recover(&persisted).unwrap();
     let redispatched = reopened.dispatch(&recovered).unwrap();
 
+    assert_eq!(prepared.unconfirmed_dispatch(), None);
+    assert_eq!(
+        dispatched.unconfirmed_dispatch(),
+        Some(dispatched.version_id())
+    );
+    assert_eq!(
+        recovered.unconfirmed_dispatch(),
+        Some(dispatched.version_id())
+    );
+    assert_eq!(
+        redispatched.unconfirmed_dispatch(),
+        Some(redispatched.version_id())
+    );
     assert_eq!(recovered.status, InvocationStatus::Unknown);
     assert_eq!(redispatched.status, InvocationStatus::Dispatched);
     assert_eq!(redispatched.invocation_id, dispatched.invocation_id);

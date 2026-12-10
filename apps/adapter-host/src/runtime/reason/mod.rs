@@ -162,6 +162,22 @@ impl Host {
             .map_err(|e| HostError::Reasoning(arcs::reasoning::ReasoningError::Invocation(e)))
     }
 
+    pub(crate) fn orphaned_reasoning_dispatch(
+        &self,
+        request: &arcs::reasoning::ReasoningRequestV2,
+    ) -> Result<Option<arcs::core::VersionId>, HostError> {
+        let key = Self::reasoning_key(request);
+        if self.reasoning_jobs.contains_key(&key) {
+            return Ok(None);
+        }
+        arcs::runtime::InvocationService::new(&self.store, &self.schemas, &SystemClock)
+            .lookup(&key)
+            .map(|state| state.and_then(|state| state.unconfirmed_dispatch()))
+            .map_err(|error| {
+                HostError::Reasoning(arcs::reasoning::ReasoningError::Invocation(error))
+            })
+    }
+
     fn has_reasoning_result(&self, key: &str) -> Result<bool, HostError> {
         Ok(self.reasoning_status(key)? == Some(arcs::runtime::InvocationStatus::Succeeded))
     }

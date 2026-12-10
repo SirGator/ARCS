@@ -45,6 +45,30 @@ Prüfberichte, Entscheidungen und Messungen. Bei konkurrierenden Anfragen
 vergleicht der Store die vorige Belegversion innerhalb der Schreibtransaktion.
 Auch ein späterer leerer Beleg erbt die Schutzstufe seiner Vorgängerversion.
 
+## Aufgabenbudgets vor dem Solveraufruf
+
+Ein explizites `task_budget` der Route begrenzt die Reasoning-Versuche einer
+Task-Sequenz. Das Journal schreibt die Reservierung und die Zuordnung zur
+Request-ID in einer Transaktion. Vor einer freigegebenen Goal-Aktion prüft der
+Host dort auch den Platz für die Bewertung ihrer Wirkung. Eine unzureichende
+Reserve führt zum Aufgabenstatus `budget_exhausted`.
+
+Zu einem bestätigten Ergebnis verrechnet der Host die gemeldeten Ausgabetoken
+und die gemessene Zeit. Ein fehlgeschlagener oder unterbrochener Aufruf
+behält seine reservierte Obergrenze für unbelegte Werte. Muss ein verwaister
+Aufruf erneut gesendet werden, bindet das Journal die neue Reservierung an
+die Version des vorausgegangenen Dispatchs. Wiederholte Scheduler-Abfragen
+derselben Reservierung belasten das Budget einmal. Bei einem bereits
+gespeicherten Erfolg kann der Host die Abrechnung mit dem zum Ergebnis
+gehörenden Versuchsbeleg nachholen.
+
+Die Budgetgrenze gilt pro Aufgabe einschließlich ihrer eigenen Fallbacks.
+Generierte Kinder nutzen das Budget ihrer jeweiligen Routenvorlage. Ein
+zusätzlich eingestelltes `max_reasoning_requests` zählt die unterschiedlichen
+Anfragen des gesamten Plans. Routen ohne explizites `task_budget` behalten
+beim Öffnen vorhandener Journale ihre bisherige Bedeutung.
+[Einstellungen und Beispiel](../apps/adapter-host/README.md#kumulatives-reasoning-budget-einer-aufgabe)
+
 ## Prüfung und Arbeitsteilung
 
 | Auftrag | Umsetzung | Prüfung |
@@ -53,6 +77,8 @@ Auch ein späterer leerer Beleg erbt die Schutzstufe seiner Vorgängerversion.
 | Nachweise für abgeschlossene Operationen prüfen | Codex, `release/evidence.rs` und `release/evidence_tests.rs` | Zustimmungen, Ablehnungen, veraltete oder unverbundene Nachweise und erneute Abfrage nach Neustart |
 | Verbrauch der Runtime zuordnen | Codex, Ressourcenmessung im Core und Adapterhost | Gleiche Tasknummer in zwei Runtimes, Altdaten, Schutz des Zählerstands und gespeicherter Messbeleg |
 | Task- und Dienstverbrauch gemeinsam buchen | Codex, `ResourceMeter::record_task_and_service` und Ressourcenmeldungen des Hosts | Fehler beim zweiten Schreiben, konkurrierende Tasks, Summen und Versionskennungen nach Neustart |
+| Kumulatives Reasoning-Budget durchsetzen | Codex, Routenkonfiguration, Dispatch und Journal | Budgetreservierung vor externem Aufruf und vor der Bewertung einer Goal-Wirkung |
+| Aufgabenbudget unabhängig prüfen | Codex, `tests/task_work_budget.rs` | Getrennte Aufgaben, Planvorlagen, Fehlversuche, ausstehende Bestätigung beim Neustart und Zustellung an den Adapter |
 | CLI und Belegversionen integrieren | Codex, CLI, Host- und Core-Tests | Gast und berechtigte Rolle am laufenden Host, vier gleichzeitige Anfragen und engere Folgesicht |
 
 Die Tests sind mit `cargo test --locked -p arcs-core --lib runtime::release`, `cargo test --locked -p arcs-core --lib runtime::resources`

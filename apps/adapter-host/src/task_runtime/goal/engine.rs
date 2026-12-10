@@ -148,7 +148,7 @@ impl TaskRuntime {
                         budget: assessment.budget.clone(),
                     },
                     &binary_inputs(config, &task.before),
-                    route.memory.as_ref(),
+                    route,
                     now_unix_ms,
                 )?
                 else {
@@ -216,7 +216,7 @@ impl TaskRuntime {
                     task.sequence,
                     request,
                     &inputs,
-                    route.memory.as_ref(),
+                    &route,
                     now_unix_ms,
                 )?
                 else {
@@ -271,11 +271,17 @@ impl TaskRuntime {
             GoalState::Executing => {
                 // Reserve the independent assessment before issuing any effect.
                 // The eventual assessment uses this same request ID on every replay.
-                if let Some(budget) = self.reasoning_request_budget_for_task(task.sequence)? {
+                let request_limit = self.reasoning_request_budget_for_task(task.sequence)?;
+                if request_limit.is_some() || route.task_budget.is_some() {
                     self.journal.bind_reasoning(
                         task.sequence,
                         &self.goal_request_id(&task, "assess"),
-                        Some(budget),
+                        request_limit,
+                        route
+                            .task_budget
+                            .as_ref()
+                            .map(|limit| (limit, &config.assessment.budget)),
+                        None,
                     )?;
                 }
                 let Some(execution) = self.execute_goal(host, route, config, &mut task)? else {
@@ -343,7 +349,7 @@ impl TaskRuntime {
                         budget: assessment.budget.clone(),
                     },
                     &binary_inputs(config, &task.after),
-                    route.memory.as_ref(),
+                    route,
                     now_unix_ms,
                 )?
                 else {

@@ -207,8 +207,8 @@ fn invalid(message: &str) -> ReasoningError {
 mod history;
 mod validation;
 pub use history::*;
-pub use validation::read;
 pub(super) use validation::read_with_target;
 pub(super) use validation::trusted;
+pub use validation::{completion_latency, read};
 #[cfg(test)]
 mod tests;

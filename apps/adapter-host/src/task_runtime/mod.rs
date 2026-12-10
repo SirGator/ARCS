@@ -154,6 +154,7 @@ pub struct TaskRuntime {
     has_reasoner_selection: bool,
     has_reasoning_recovery: bool,
     has_reasoning_request_limits: bool,
+    has_task_budgets: bool,
     has_dependency_transforms: bool,
     has_recurrence: bool,
     live_clock: bool,
@@ -182,6 +183,14 @@ impl TaskRuntime {
             .routes
             .iter()
             .any(|route| route.max_reasoning_requests.is_some());
+        let has_task_budgets = config.routes.iter().any(|route| {
+            route.task_budget.is_some()
+                || route.plan.as_ref().is_some_and(|plan| {
+                    plan.templates
+                        .iter()
+                        .any(|template| template.route.task_budget.is_some())
+                })
+        });
         let has_dependency_transforms = config.routes.iter().any(|route| {
             route.plan.as_ref().is_some_and(|plan| {
                 plan.templates
@@ -209,6 +218,7 @@ impl TaskRuntime {
             has_reasoner_selection,
             has_reasoning_recovery,
             has_reasoning_request_limits,
+            has_task_budgets,
             has_dependency_transforms,
             has_recurrence,
             live_clock: true,

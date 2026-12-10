@@ -55,14 +55,8 @@ impl TaskRuntime {
             },
             budget: route.budget.clone(),
         };
-        let Some(result) = self.reason_for_task(
-            host,
-            sequence,
-            request,
-            &[],
-            route.memory.as_ref(),
-            now_unix_ms,
-        )?
+        let Some(result) =
+            self.reason_for_task(host, sequence, request, &[], route, now_unix_ms)?
         else {
             return Ok(None);
         };
@@ -113,7 +107,7 @@ impl TaskRuntime {
         sequence: u64,
         mut request: ReasoningRequestV2,
         inputs: &[arcs::adapters::input_data::InputDataSelection],
-        memory: Option<&arcs::reasoning::context::MemoryPolicy>,
+        route: &ReasoningRoute,
         now_unix_ms: u64,
     ) -> Result<Option<arcs::reasoning::general::ReasoningResult>, HostError> {
         if let Some(binding) = self.saved_reasoner_for_task(host, sequence)? {
@@ -154,7 +148,7 @@ impl TaskRuntime {
                 request.constraints = serde_json::json!({"operator_constraints":request.constraints,"task_dependencies":metadata});
             }
         }
-        let request = match memory {
+        let request = match &route.memory {
             Some(policy) => host.recall_context(request, policy, inputs)?,
             None => request,
         };
@@ -171,9 +165,23 @@ impl TaskRuntime {
         }
         let request = call.map_or(request, |call| call.request);
         let budget = self.reasoning_request_budget_for_task(sequence)?;
-        self.journal
-            .bind_reasoning(sequence, &request.request_id, budget)?;
+        let orphan = if route.task_budget.is_some() {
+            host.orphaned_reasoning_dispatch(&request)?
+        } else {
+            None
+        };
+        self.journal.bind_reasoning(
+            sequence,
+            &request.request_id,
+            budget,
+            route
+                .task_budget
+                .as_ref()
+                .map(|limit| (limit, &request.budget)),
+            orphan.as_ref(),
+        )?;
         let unavailable = recovery.is_some() && host.recovery_adapter_unavailable(&request)?;
+        let request_id = request.request_id.clone();
         let poll = if unavailable {
             host.reject_quarantined_recovery(request, inputs)
                 .map(Some)
@@ -181,7 +189,7 @@ impl TaskRuntime {
         } else {
             host.poll_reason_with_data(request, inputs, self.config.max_concurrent_reasoning)
         };
-        self.record_reasoning_poll(host, sequence, &poll)?;
+        self.record_reasoning_poll(host, sequence, &request_id, &poll)?;
         match poll {
             Ok(result) => Ok(result),
             Err(failure) => {
@@ -209,12 +217,11 @@ impl TaskRuntime {
         &self,
         host: &Host,
         sequence: u64,
+        request_id: &str,
         poll: &crate::runtime::ReasoningPoll,
     ) -> Result<(), HostError> {
         match poll {
-            Ok(Some(result)) if result.usage.dispatched => {
-                self.record_reasoning_usage(host, sequence, result.usage)
-            }
+            Ok(Some(result)) => self.record_reasoning_usage(host, sequence, request_id, result),
             Err(failure) if failure.called_adapter => self.record_failed_reasoning(host, sequence),
             _ => Ok(()),
         }

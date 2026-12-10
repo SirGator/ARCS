@@ -19,6 +19,12 @@ pub enum HostError {
         task_sequence: u64,
         limit: u32,
     },
+    TaskBudgetExhausted {
+        task_sequence: u64,
+        dimension: arcs::runtime::resources::BudgetDimension,
+        remaining: u64,
+        requested: Option<u64>,
+    },
     ControlReleasePending(String),
     ResourceBusy {
         resource: String,
@@ -101,6 +107,21 @@ impl fmt::Display for HostError {
                 f,
                 "reasoning request budget exhausted for task {task_sequence} (limit {limit})"
             ),
+            Self::TaskBudgetExhausted {
+                task_sequence,
+                dimension,
+                remaining,
+                requested,
+            } => {
+                let requested = requested
+                    .map(|n| n.to_string())
+                    .unwrap_or_else(|| "unbounded".into());
+                write!(
+                    f,
+                    "task budget exhausted for task {task_sequence}: {} needs {requested}, {remaining} remaining",
+                    dimension.as_str()
+                )
+            }
             Self::ControlReleasePending(message) => {
                 write!(f, "controller release pending: {message}")
             }

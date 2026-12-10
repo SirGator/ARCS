@@ -219,7 +219,10 @@ impl Journal {
     pub fn fail(&self, sequence: u64, error: &HostError) -> Result<(), HostError> {
         let transaction = self.connection.unchecked_transaction().map_err(db)?;
         let detail = error.to_string().chars().take(2000).collect::<String>();
-        let terminal = if matches!(error, HostError::ReasoningBudgetExhausted { .. }) {
+        let terminal = if matches!(
+            error,
+            HostError::ReasoningBudgetExhausted { .. } | HostError::TaskBudgetExhausted { .. }
+        ) {
             GoalState::BudgetExhausted
         } else {
             GoalState::Failed

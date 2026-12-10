@@ -174,6 +174,13 @@
 > Runtime bestimmen gemeinsam, zu welchem Arbeitsstand eine Messung gehört.
 > [Nachweis und Grenzen](ZWISCHENBERICHT_2026-12-10_STATUS.md).
 >
+> Für Aufgaben mit explizitem `task_budget` prüft der Host vor dem
+> Reasoning-Dispatch Aufrufzahl, Ausgabetoken und Laufzeit. Vor einer
+> Goal-Wirkung reserviert er auch deren Bewertung. Unbestätigte Aufrufe
+> behalten ihre Reservierung über einen Neustart. Die Durchsetzung gilt pro
+> Task-Sequenz. Für Geldbeträge fehlt eine verbindliche Preisquelle.
+> [Umsetzung und Grenzen](ZWISCHENBERICHT_2026-12-10_STATUS.md#aufgabenbudgets-vor-dem-solveraufruf).
+>
 > Für TEST-12 gibt es einen reproduzierbaren CPU-Vergleich zwischen einem
 > gemeinsamen Host und getrennten Vollinstanzen. Er prüft dieselben
 > Solverergebnisse, Kontextidentitäten und Aufrufzahlen über einen Neustart.
