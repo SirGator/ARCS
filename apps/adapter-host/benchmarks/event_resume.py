@@ -2,8 +2,10 @@
 """Reopen a full journal of event-waiting tasks and selectively wake each group."""
 import argparse
 from contextlib import closing
+import hashlib
 import json
 import math
+import os
 from pathlib import Path
 import sqlite3
 import subprocess
@@ -37,6 +39,13 @@ def first_ack(directory):
         return db.execute("SELECT EXISTS(SELECT 1 FROM events WHERE ack=1)").fetchone()[0]
 
 
+def has_pending_event_index(directory):
+    uri = (directory / "runtime.sqlite").as_uri() + "?mode=ro"
+    with closing(sqlite3.connect(uri, uri=True)) as db:
+        return bool(db.execute("""SELECT EXISTS(SELECT 1 FROM sqlite_schema WHERE type='index'
+                                 AND name='runtime_pending_event' AND tbl_name='runtime_jobs')""").fetchone()[0])
+
+
 def wait_only(snapshot):
     for job in snapshot["jobs"].values():
         if job["state"] != "pending" or job["released_at"] is not None or job["wake_event_version"] is not None:
@@ -66,7 +75,7 @@ def wave_complete(snapshot, category):
     return done
 
 
-def trial(directory, binaries, count, timeout):
+def trial(directory, binaries, count, timeout, *, seed_host=None):
     deadline = time.monotonic() + timeout
     expected = prepare_waiters(directory, binaries, count, deadline=deadline)
 
@@ -79,7 +88,7 @@ def trial(directory, binaries, count, timeout):
             raise RuntimeError(f"unexpected event workload state: {counts}")
         return counts
 
-    with running_host(directory, binaries) as host:
+    with running_host(directory, binaries, executable=seed_host) as host:
         await_observation(host, deadline, lambda: first_ack(directory), bool)
         await_observation(host, deadline, counters, lambda c: c["waiting"] == count)
         initial = snapshot()
@@ -88,6 +97,9 @@ def trial(directory, binaries, count, timeout):
         wait_only(initial)
     if initial["event_versions"] or (directory / "peer" / "attempts.jsonl").exists():
         raise RuntimeError("a signal or solver call preceded the restart")
+    diagnostics = {}
+    if seed_host is not None:
+        diagnostics["pending_event_index"] = {"before_restart": has_pending_event_index(directory)}
     send_signal(directory, binaries, "unmatched", timeout=remaining(deadline))
     # All owners are closed. Report logical lengths, including any SQLite sidecars still present.
     storage = {p.name: p.stat().st_size for p in directory.iterdir()
@@ -118,6 +130,8 @@ def trial(directory, binaries, count, timeout):
                                    signal_version=finished["event_versions"][category],
                                    signal_sequence=finished["event_sequences"][category])
 
+    if seed_host is not None:
+        diagnostics["pending_event_index"]["after_restart"] = has_pending_event_index(directory)
     signals = finished["event_versions"]
     traces = check_final(directory, expected, initial, signals)
     subprocess.run([binaries / "arcs-host", "--config", "host.json", "--runtime", "runtime.json", "--ticks", "2"],
@@ -150,12 +164,14 @@ def trial(directory, binaries, count, timeout):
                 restart_ns=start, all_scanned_control_ns=scanned,
                 restart_to_all_scanned_control_ms=round((scanned - start) / 1e6, 3),
                 control_signal_version=signals["unmatched"], control_sequence=controlled["event_sequences"]["unmatched"],
-                waiting_topology_pss=memory, closed_sqlite_files_bytes=storage, waves=waves, jobs=jobs)
+                waiting_topology_pss=memory, closed_sqlite_files_bytes=storage, waves=waves, jobs=jobs, **diagnostics)
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--bin-dir", type=Path, default=ROOT / "target/release")
+    parser.add_argument("--seed-host", type=Path, metavar="PATH",
+                        help="use this host to create the waiting journal; all adapters and resumed hosts use --bin-dir")
     parser.add_argument("--sizes", type=int, nargs="+", default=[8, 32])
     parser.add_argument("--repeats", type=int, default=1)
     parser.add_argument("--timeout", type=float, default=240, help="seconds per workload, including seeding")
@@ -164,14 +180,27 @@ def main():
     if (any(n < 2 or n > 100_000 or n % 2 for n in options.sizes) or options.repeats < 1
             or not math.isfinite(options.timeout) or options.timeout <= 0):
         parser.error("use even sizes in 2..100000 and positive repeats and timeout")
-    for name in ("arcs-host", "arcs-json-input"):
-        if not (binaries / name).is_file():
-            parser.error(f"missing release binary {binaries / name}")
+    resume_host = binaries / "arcs-host"
+    seed_host = options.seed_host.resolve() if options.seed_host is not None else None
+    executables = [resume_host, binaries / "arcs-json-input"]
+    if seed_host is not None:
+        executables.append(seed_host)
+    for path in executables:
+        if not path.is_file() or not os.access(path, os.X_OK):
+            parser.error(f"expected an executable file at {path}")
+    host_hashes = {}
+    if options.seed_host is not None:
+        for field, path in (("seed_host_sha256", seed_host), ("resume_host_sha256", resume_host)):
+            digest = hashlib.sha256()
+            with path.open("rb") as binary:
+                while chunk := binary.read(1 << 20):
+                    digest.update(chunk)
+            host_hashes[field] = digest.hexdigest()
     for repeat in range(1, options.repeats + 1):
         for count in options.sizes:
             with tempfile.TemporaryDirectory(prefix="arcs-event-resume-") as directory:
-                result = trial(Path(directory), binaries, count, options.timeout)
-                print(json.dumps(dict(repeat=repeat, **result), allow_nan=False, sort_keys=True), flush=True)
+                result = trial(Path(directory), binaries, count, options.timeout, seed_host=seed_host)
+                print(json.dumps(dict(repeat=repeat, **host_hashes, **result), allow_nan=False, sort_keys=True), flush=True)
 
 
 if __name__ == "__main__":

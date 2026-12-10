@@ -1,6 +1,7 @@
 """Regression tests for live SQLite observations and the physical admission acceptance check."""
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import closing
+import json
 from pathlib import Path
 import sqlite3
 import tempfile
@@ -8,7 +9,7 @@ import threading
 import time
 import unittest
 
-from mixed_queue_checks import live_read, queue_snapshot
+from mixed_queue_checks import live_read, queue_snapshot, verify_results
 from physical_admissions import read_class_clock, whole_run_bypass
 
 
@@ -97,6 +98,22 @@ class LiveReadTests(unittest.TestCase):
                 live_read(time.monotonic() + 2, observe)
             self.assertEqual(caught.exception.sqlite_errorcode, sqlite3.SQLITE_ERROR)
             self.assertEqual(calls, 2)
+
+
+class SolverIdentityTests(unittest.TestCase):
+    def test_distinct_jobs_cannot_share_a_request_or_invocation_id(self):
+        expected = {1: ("background", 10), 2: ("interactive", 11)}
+        with tempfile.TemporaryDirectory() as directory:
+            peer = Path(directory) / "peer"
+            peer.mkdir()
+            for field in ("request_id", "invocation_id"):
+                with self.subTest(field=field):
+                    first = dict(job_id=1, request_id="r1", invocation_id="i1")
+                    second = dict(job_id=2, request_id="r2", invocation_id="i2")
+                    second[field] = first[field]
+                    (peer / "attempts.jsonl").write_text("\n".join(map(json.dumps, (first, second))) + "\n")
+                    with self.assertRaisesRegex(RuntimeError, f"duplicate {field}"):
+                        verify_results(directory, expected)
 
 
 class PhysicalBoundTests(unittest.TestCase):

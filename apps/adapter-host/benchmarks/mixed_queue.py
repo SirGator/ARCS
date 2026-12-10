@@ -33,10 +33,11 @@ def remaining(deadline):
 
 
 @contextmanager
-def running_host(directory, binaries):
+def running_host(directory, binaries, *, executable=None):
     stop_file = directory / "stop"
     stop_file.unlink(missing_ok=True)
-    process = subprocess.Popen([binaries / "arcs-host", "--config", "host.json", "--runtime", "runtime.json",
+    host = binaries / "arcs-host" if executable is None else executable
+    process = subprocess.Popen([host, "--config", "host.json", "--runtime", "runtime.json",
                                 "--stop-file", stop_file], cwd=directory, stdin=subprocess.DEVNULL,
                                stdout=subprocess.DEVNULL, start_new_session=(os.name == "posix"))
     try:

@@ -172,6 +172,8 @@ def verify_results(directory, expected, policy="weighted"):
     attempts = [json.loads(line) for line in (peer / "attempts.jsonl").read_text().splitlines()]
     require(Counter(a["job_id"] for a in attempts) == Counter(expected.keys()),
             "physical invocation count or identity mismatch")
+    for field in ("request_id", "invocation_id"):
+        require(len({attempt[field] for attempt in attempts}) == len(attempts), f"duplicate {field} across jobs")
     receipts = {a["job_id"]: a for a in attempts}
     for suffix in ("admitted", "result"):
         require({p.name for p in peer.glob(f"*.{suffix}.json")} ==

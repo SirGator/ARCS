@@ -54,6 +54,19 @@ Release-Build. Jeder Lauf erzeugt frische Datenbanken. Die JSONL-Datei
 die beiden Wartegruppen und die Einzelzeiten ihrer Aufgaben.
 [Benchmark und Prüfkriterien](../apps/adapter-host/benchmarks/event_resume.py)
 
+Die CI baut zusätzlich den früheren Host aus `0dcbc0876a1adc1034bb62aea183c17080ee6050`
+und lässt ihn die 16 ursprünglichen Einträge schreiben. Ab dem ersten
+Neustart übernimmt der aktuelle Host das Journal. Die Eingangsadapter
+stammen durchgehend aus dem aktuellen Build. Das Artefakt enthält in
+`event-resume-upgrade.jsonl` beide Binär-Hashes sowie den Zustand des
+partiellen Index vor und nach dem Neustart. Mit einem bereits gebauten
+älteren Host lässt sich dieselbe Prüfung lokal ausführen.
+
+```bash
+python3 -B apps/adapter-host/benchmarks/event_resume.py --bin-dir target/release \
+  --seed-host /pfad/zum/frueheren/arcs-host --sizes 16
+```
+
 ## Ergebnisse der Release-Läufe
 
 Zwölf Läufe unter WSL2 vergleichen den früheren Host `0dcbc08` mit

@@ -691,8 +691,11 @@ viele interaktive Aufträge eine wartende Hintergrundklasse überholen.
 Ein Wiederanlauftest schließt den Host mit voller Aufgabenqueue. Nach
 dem Neustart muss jede wartende Aufgabe auf das Signal ihrer eigenen
 Gruppe reagieren und genau ein korrektes Solverergebnis liefern.
+Der Upgradeversuch startet die ersten 16 Aufgaben mit einem Host
+vor der Journalmigration und setzt sie mit dem aktuellen Host fort.
 [Workflow für Runtime-Benchmarks](.github/workflows/runtime-benchmarks.yml)
-und [Mischlastvergleich mit Messdaten](docs/ZWISCHENBERICHT_2026-12-10_MISCHLAST.md).
+· [Mischlastvergleich](docs/ZWISCHENBERICHT_2026-12-10_MISCHLAST.md)
+· [Wiederanlauf, Upgrade und Messdaten](docs/ZWISCHENBERICHT_2026-12-10_EREIGNISWARTEN.md).
 
 ```bash
 cargo build --locked --release --bins -p arcs-host -p arcs-json-input -p arcs-example-reasoner

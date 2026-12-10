@@ -39,12 +39,33 @@ jobs:
         run: python3 apps/adapter-host/benchmarks/mixed_queue.py --bin-dir target/release --policy compare > mixed-queue.jsonl
       - name: Verify physical solver admissions under repeated contention
         run: python3 apps/adapter-host/benchmarks/physical_admissions.py --bin-dir target/release > physical-admissions.jsonl
+      - name: Check out the host from before the event index migration
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: 0dcbc0876a1adc1034bb62aea183c17080ee6050
+          path: seed-revision
+          persist-credentials: false
+      - name: Build the earlier host
+        run: cargo build --locked --release --manifest-path seed-revision/Cargo.toml -p arcs-host --bin arcs-host --target-dir "$RUNNER_TEMP/arcs-seed-target"
+      - name: Resume sixteen jobs from the earlier host
+        run: |
+          python3 -B apps/adapter-host/benchmarks/event_resume.py --bin-dir target/release \
+            --seed-host "$RUNNER_TEMP/arcs-seed-target/release/arcs-host" --sizes 16 > event-resume-upgrade.jsonl
+          python3 - <<'PY'
+          import json
+          from pathlib import Path
+          row, = map(json.loads, Path("event-resume-upgrade.jsonl").read_text().splitlines())
+          assert row["verified_completions"] == 16
+          assert row["seed_host_sha256"] != row["resume_host_sha256"]
+          assert row["pending_event_index"] == {"before_restart": False, "after_restart": True}
+          PY
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: ${{ !cancelled() }}
         with:
           name: runtime-benchmark-results
           path: |
             event-resume.jsonl
+            event-resume-upgrade.jsonl
             status-under-load.jsonl
             mixed-queue.jsonl
             physical-admissions.jsonl
