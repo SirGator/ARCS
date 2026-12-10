@@ -36,6 +36,15 @@ endet, sobald der Beobachter den Zustand `ready_for_review` im Journal
 sieht. Die künstlich gehaltene Startwelle und die beiden Aufgaben nach
 dem Neustart sind von den Latenzen der Nachfüllwellen getrennt.
 
+Der aktuelle Runner zeigt zusätzlich, wie sich die Wartezeit auf die
+Aufnahme in das Journal und das anschließende Warten bis zum Solver
+verteilt. Das Journal veröffentlicht keinen monotonen Commit-Zeitstempel.
+Deshalb begrenzen der Beginn der letzten Abfrage ohne die Aufgabe und das
+Ende der ersten Abfrage mit der Aufgabe das Zeitfenster. Das Angebot und
+der physische Empfang beim Solver engen es weiter ein. Für beide Teilzeiten
+enthalten die JSON-Berichte untere und obere Grenzen, auch wenn der
+Solvertakt kürzer war als der Abstand zweier Abfragen.
+
 Ein Abschluss unter beobachteter Konkurrenz zählt nur dann, wenn
 bereits vor seinem physischen Aufruf eine Aufgabe der anderen Klasse
 im Journal aufgenommen war und deren Solveraufruf erst nach dem Ende

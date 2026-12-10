@@ -86,6 +86,8 @@ class Observer:
     def __init__(self, directory, host, cap, deadline):
         self.directory, self.host, self.cap, self.deadline = directory, host, cap, deadline
         self.observations = []
+        self.admission_windows = {}
+        self.previous_read_started_ns = None
         self.ready = {}
         self.peak_pending = 0
 
@@ -94,6 +96,7 @@ class Observer:
             remaining(self.deadline)
             if self.host.poll() is not None:
                 raise RuntimeError(f"ARCS host exited with {self.host.returncode}")
+            read_started_ns = time.monotonic_ns()
             states = queue_snapshot(self.directory)
             at = time.monotonic_ns()
             unexpected = {job: state for job, state in states.items()
@@ -105,8 +108,13 @@ class Observer:
                 raise RuntimeError(f"observed {active} active jobs, capacity is {self.cap}")
             self.peak_pending = max(self.peak_pending, active)
             for job, state in states.items():
+                if job not in self.admission_windows:
+                    # The prior snapshot did not contain this job. SQLite can establish its
+                    # snapshot at any point in a read, so its start is the safe lower bound.
+                    self.admission_windows[job] = (self.previous_read_started_ns, at)
                 if state == "ready_for_review":
                     self.ready.setdefault(job, at)
+            self.previous_read_started_ns = read_started_ns
             waiting = {job: state for job, state in states.items() if state != "ready_for_review"}
             if not self.observations or self.observations[-1][1] != waiting:
                 self.observations.append((at, waiting))
@@ -130,6 +138,14 @@ def summarize(records, witnesses, long_wait_ms):
     jobs = {r["job_id"] for r in records}
     return dict(
         jobs=len(records), offer_to_peer_admission_ms=distribution(waiting),
+        offer_to_journal_ms={
+            "lower": distribution([r["journal_earliest_ns"] - r["offered_ns"] for r in records]),
+            "upper": distribution([r["journal_latest_ns"] - r["offered_ns"] for r in records]),
+        },
+        journal_to_peer_ms={
+            "lower": distribution([r["admitted_ns"] - r["journal_latest_ns"] for r in records]),
+            "upper": distribution([r["admitted_ns"] - r["journal_earliest_ns"] for r in records]),
+        },
         offer_to_observed_review_ms=distribution([r["review_observed_ns"] - r["offered_ns"] for r in records]),
         solver_cpu_ms=distribution([r["cpu_ns"] for r in records]),
         long_wait_count=len(long_waits), long_wait_job_ids=long_waits,
@@ -176,7 +192,11 @@ def trial(directory, options, repeat, policy):
     records = []
     for job, submission in offered.items():
         record = dict(submission, **traces[job], review_observed_ns=observer.ready[job])
-        if not (record["offered_ns"] <= record["admitted_ns"] <= record["start_ns"]
+        previous_read, first_seen = observer.admission_windows[job]
+        earliest = max(record["offered_ns"], previous_read or record["offered_ns"])
+        latest = min(first_seen, record["admitted_ns"])
+        record.update(journal_earliest_ns=earliest, journal_latest_ns=latest)
+        if not (record["offered_ns"] <= earliest <= latest <= record["admitted_ns"] <= record["start_ns"]
                 <= record["stop_ns"] <= record["review_observed_ns"]):
             raise RuntimeError(f"inconsistent peer and journal clocks for job {job}")
         records.append(record)
@@ -210,6 +230,7 @@ def trial(directory, options, repeat, policy):
         measured_jobs=measured_count, initial_gate_open_ns=gate_open_ns, saturation=saturation,
         peak_observed_pending_jobs=observer.peak_pending, refills=refills,
         timing=dict(clock="monotonic_ns", offer="immediately before production enqueue CLI",
+                    journal="commit bracketed by the prior negative read and first positive read, bounded by offer and peer receipt",
                     peer_admission="peer receipt of reason_v2, before initial gate",
                     review="first observed ready_for_review in read-only journal census",
                     percentile="nearest rank over jobs within the named class and phase",

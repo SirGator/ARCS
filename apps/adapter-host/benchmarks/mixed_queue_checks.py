@@ -56,9 +56,16 @@ def jobs(db):
 
 
 def queue_snapshot(directory):
-    """Job ID -> journal state. A running journal entry may still be waiting for the solver."""
+    """Read only membership and state during timing; verify full receipts after the run."""
     with databases(directory) as db:
-        return {key: row["state"] for key, (row, _) in jobs(db).items()}
+        states = {}
+        for key, state in db.execute("""
+            SELECT json_extract(a.artifact_json, '$.payload.job_id'),j.state
+            FROM runtime_jobs j LEFT JOIN core.artifact_versions a ON a.version_id=j.input_version
+        """):
+            require(type(key) is int and key not in states, "missing or duplicate job ID in journal census")
+            states[key] = state
+        return states
 
 
 def source_events(db, expected):
