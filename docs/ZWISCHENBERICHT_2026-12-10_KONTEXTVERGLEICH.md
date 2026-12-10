@@ -77,6 +77,21 @@ Der Durchsatz zählt die fertigen interaktiven Aufgaben pro Sekunde vom
 Beginn der ersten Einreichung bis zum Monitorbericht über die letzte
 fertige Aufgabe. Die Status-CLI wird separat gemessen.
 
+Gemessen mit dem Benchmark aus Commit `a0acf15` und denselben Release-Binaries
+wie beim Einzellauf. Die Tabelle zeigt den Median aus drei Durchläufen je
+Betriebsart.
+
+| Wartende Kontexte | Hosts | Gesamtdauer für acht Aufgaben (s) | Aufgaben pro Sekunde |
+| ---: | --- | ---: | ---: |
+| 1 | gemeinsam | 3,78 | 2,12 |
+| 1 | getrennt | 4,08 | 1,96 |
+| 8 | gemeinsam | 3,70 | 2,16 |
+| 8 | getrennt | 3,71 | 2,16 |
+
+Alle zwölf Läufe bestätigten acht zusätzliche Solveraufrufe und acht
+korrekte Ergebnisse. Die Zahl der Aufrufe blieb beim Neustart jeweils
+konstant. [Einzelmessungen im JSONL-Format](MESSWERTE_2026-12-10_KONTEXTDURCHSATZ.jsonl)
+
 ## Reichweite
 
 Der Versuch bildet wartende Prüfentscheidungen und die Bearbeitung zusätzlicher

@@ -50,5 +50,5 @@ Auch ein späterer leerer Beleg erbt die Schutzstufe seiner Vorgängerversion.
 Die Tests sind mit `cargo test --locked -p arcs-core --lib runtime::release`, `cargo test --locked -p arcs-core --lib runtime::resources`
 und `cargo test --locked -p arcs-host --test status_view --test resource_usage`
 ausführbar. Die Aussage über Zweckbindung gilt für die hier gelesenen
-Artefakte und ihre direkten Bindungen. Der Ressourcenvergleich aus TEST-12
-steht weiterhin aus.
+Artefakte und ihre direkten Bindungen. Die ersten CPU-Messungen für TEST-12 stehen im
+[Vergleich gemeinsamer und getrennter Hosts](ZWISCHENBERICHT_2026-12-10_KONTEXTVERGLEICH.md).
