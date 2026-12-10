@@ -410,13 +410,9 @@ fn legacy_reservations_keep_their_attempt_order_through_upgrade_and_replay() {
     for route in ["immediate", "later"] {
         f.route(route, "nearest");
     }
-    let peer = f.directory.join("peer.py");
-    let source = std::fs::read_to_string(&peer).unwrap();
-    std::fs::write(
-        &peer,
-        source.replace("'output_tokens':None", "'output_tokens':3"),
-    )
-    .unwrap();
+    let mut profile = f.read("nearest.json");
+    profile["output_tokens"] = json!(3);
+    f.write("nearest.json", profile);
     let mut grant = f.read("nearest-grant.json");
     grant["reasoning_limits_v2"]["resources"]["max_output_tokens"] = json!(8);
     f.write("nearest-grant.json", grant);
