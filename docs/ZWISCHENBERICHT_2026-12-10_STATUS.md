@@ -45,6 +45,39 @@ Prüfberichte, Entscheidungen und Messungen. Bei konkurrierenden Anfragen
 vergleicht der Store die vorige Belegversion innerhalb der Schreibtransaktion.
 Auch ein späterer leerer Beleg erbt die Schutzstufe seiner Vorgängerversion.
 
+## Wie viele Aufrufe einen Messwert liefern
+
+Für CTX-07 zählt der Core in `arcs.resource_usage.v2`, wie viele Proben
+Ausgabetoken, Laufzeit oder Kosten melden. Ein Hosttest ruft vier externe
+Adapter auf. Einer meldet 13 Token, einer meldet ausdrücklich null, einer
+lässt die Angabe aus und ein Aufruf schlägt fehl. Für den
+gemeinsamen Dienst ergeben sich 13 gemeldete Ausgabetoken aus zwei von
+vier Aufrufen. Alle vier haben eine gemessene Laufzeit, keiner einen
+Geldbetrag. Der Test vergleicht jede Laufzeit mit dem zugehörigen
+Versuchsbeleg und prüft nach einem Neustart die unveränderten Zählerstände.
+[Hosttest zur Ressourcenmessung](../apps/adapter-host/tests/resource_usage.rs)
+
+Das Upgrade führt vorhandene Artefaktidentitäten und Versionsnummern fort.
+Alte Summen stehen weiter zur Verfügung. Die Zahl der alten Proben erscheint
+in `legacy_samples`, weil aus einer Summe die Zahl der einzelnen Meldungen
+nicht folgt. Im CLI-Test mit einem von einem V1-Host geschriebenen Store
+blieb der bestehende Auftrag beim Neustart bei einem Aufruf. Nach einem
+weiteren Auftrag enthielt der Dienst zwei Proben, darunter eine Altprobe
+und eine neu erfasste Laufzeit.
+
+Die lesende Core-Budgetprüfung meldet `incomplete`, wenn für eine
+begrenzte Dimension Proben fehlen. Sie gibt die Dimension, die Zahl der
+beobachteten Werte und die Gesamtzahl der Proben an. Überschreitet schon
+die bekannte Summe eine Grenze, meldet sie `exceeded`. Die Entscheidung,
+ob ein weiterer Aufruf starten darf, trifft weiterhin das Aufgabenjournal
+anhand der gebundenen Beträge.
+
+Der Statusbeleg `arcs.information_release.v2` übernimmt die Abdeckung der
+freigegebenen Messversion. Ein neuer Beleg über eine ältere Messung kann
+deren Gesamtsumme und die Anzahl alter Proben ausweisen. Bei gesperrtem
+Zweck oder teilweise sichtbarer Aufgabe fehlt das gesamte Estimate.
+[Freigabetests zur Messabdeckung](../crates/arcs-core/src/runtime/release/coverage_tests.rs)
+
 ## Aufgabenbudgets vor dem Solveraufruf
 
 Ein explizites `task_budget` der Route begrenzt die Reasoning-Versuche einer

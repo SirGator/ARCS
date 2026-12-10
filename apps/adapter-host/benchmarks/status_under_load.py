@@ -41,7 +41,7 @@ def check_release(db, query, report, waiting_task):
     response_fields = {key: query[key] for key in ("requester", "purpose", "max_classification")}
     receipt_fields = {key: value for key, value in query.items() if key != "limit"}
     if (report != dict(response_fields, receipt_version_id=receipt_id, entries=entries, estimates=estimates)
-            or receipt["schema_id"] != "arcs.information_release.v1"
+            or receipt["schema_id"] not in ("arcs.information_release.v1", "arcs.information_release.v2")
             or receipt["payload"] != dict(receipt_fields, entries=entries, estimates=estimates)):
         raise RuntimeError(f"unexpected {recipient} report or persisted receipt")
 
@@ -57,6 +57,11 @@ def check_release(db, query, report, waiting_task):
                 or entries[0]["status"] != "open_decision" or entries[0]["context_version"] not in parents
                 or [e["scope"] for e in estimates] != [f"task:{context}"]):
             raise RuntimeError("operator status did not release the requested waiting task and its estimate")
+        if receipt["schema_id"] == "arcs.information_release.v2":
+            # Each fresh background task used the example reasoner once. It reports no tokens or price.
+            expected = dict(samples=1, legacy_samples=0, context_tokens=0, cost_micros=0, wall_clock_ms=1)
+            if estimates[0].get("coverage") != expected:
+                raise RuntimeError("operator status did not preserve the background solver's measurement coverage")
         result.update(task_sequence=seq, context_id=context, status=entries[0]["status"])
     return result
 

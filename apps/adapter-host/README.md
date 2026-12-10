@@ -62,6 +62,28 @@ und die gespeicherte `receipt_version_id`. Eine Anfrage ohne sichtbare Arbeit
 liefert leere Listen und einen Beleg. Das optionale Feld `runtime_id` in der
 Anfrage begrenzt die Sicht auf eine Runtime.
 
+### Messabdeckung lesen
+
+Der Monitor führt unter `resource_usages` Summen und die Zahl der Proben
+(`samples`) für jede Aufgabe und den gemeinsamen Dienst. In `coverage`
+steht für Ausgabetoken, Laufzeit und Kosten jeweils die Anzahl der Proben,
+für die ein Messwert vorlag. Eine ausdrücklich gemeldete Null zählt als
+Messwert. Der Host verwendet im Feld `context_tokens` die Ausgabetoken aus
+der validierten Adapterantwort. Die Laufzeit misst er von der Vorbereitung
+bis zur Abholung, auch bei zugestellten Aufrufen mit Fehler. Für Geldkosten
+hat der Host derzeit keine Preisquelle.
+
+Melden bei vier Aufrufen zwei Adapter zusammen 13 Ausgabetoken, lautet
+die Summe `context_tokens: 13` bei `coverage.context_tokens: 2` und
+`samples: 4`. Der Tokenverbrauch der anderen beiden Aufrufe ist unbekannt.
+`coverage.legacy_samples` zählt ältere Proben, deren Abdeckung beim
+Schreiben noch nicht erfasst wurde. Ihre bisherigen Summen bleiben erhalten.
+
+In einer autorisierten Statusantwort enthält `estimates[].coverage` auch
+den Nenner `samples`. Der gespeicherte Freigabebeleg enthält dieselben
+Werte und verweist auf die verwendete Messversion. Bei einer Teilsicht
+entfällt die Verbrauchsmessung der betroffenen Aufgabe.
+
 ## Kumulatives Reasoning-Budget einer Aufgabe
 
 Eine Aufgabenroute kann zusätzlich zum Limit des einzelnen Aufrufs ein

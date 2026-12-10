@@ -172,6 +172,9 @@
 > laufenden Hosts. Der Freigabebeleg bindet die verwendeten Prüfberichte,
 > Entscheidungen und Verbrauchsmessungen an konkrete Versionen. Aufgabe und
 > Runtime bestimmen gemeinsam, zu welchem Arbeitsstand eine Messung gehört.
+> Für Token, Laufzeit und Kosten nennen Zähler und Freigabe die Anzahl der
+> Proben mit Messwert. Die lesende Budgetprüfung weist lückenhafte Messungen
+> aus. Alte Proben behalten ihre Summen und ihren Schutz beim Upgrade.
 > [Nachweis und Grenzen](ZWISCHENBERICHT_2026-12-10_STATUS.md).
 >
 > Für Aufgaben mit explizitem `task_budget` prüft der Host vor dem
