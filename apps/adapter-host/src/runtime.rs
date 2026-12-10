@@ -375,7 +375,7 @@ impl Host {
     /// konfigurierten Prozesse. Führt noch keine Datenabfrage oder Action aus.
     pub fn open(config_path: impl AsRef<Path>) -> Result<Self, HostError> {
         let config = PreparedConfig::load(config_path.as_ref())?;
-        let store = config.open_store()?;
+        let store = crate::config::open_store(&config.database)?;
         let secrets = match &config.secret_vault {
             Some(path) => {
                 if let Some(parent) = path.parent() {

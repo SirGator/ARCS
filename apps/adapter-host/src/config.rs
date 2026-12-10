@@ -208,29 +208,54 @@ fn identifier(value: &str, maximum: usize) -> bool {
             .all(|b| b.is_ascii_alphanumeric() || b"._-".contains(&b))
 }
 
-impl PreparedConfig {
-    pub(crate) fn open_store(&self) -> Result<arcs::store::SqliteArtifactStore, HostError> {
-        if let Some(parent) = self.database.parent() {
-            std::fs::create_dir_all(parent).map_err(|source| HostError::Io {
-                path: parent.into(),
-                source,
-            })?;
-        }
-        arcs::store::SqliteArtifactStore::open(&self.database).map_err(HostError::Store)
+fn read_host_config(path: &Path) -> Result<(PathBuf, HostConfig), HostError> {
+    let path = path.canonicalize().map_err(|source| HostError::Io {
+        path: path.into(),
+        source,
+    })?;
+    let config: HostConfig = read_json(&path)?;
+    if config.config_version != 1 {
+        return Err(invalid("supported config_version is 1"));
     }
+    Ok((path, config))
+}
 
-    /// Dateien und statische Konfiguration vor Datenbank und Childs prüfen.
-    pub fn load(path: &Path) -> Result<Self, HostError> {
-        let path = path.canonicalize().map_err(|source| HostError::Io {
-            path: path.into(),
+fn bundled_schemas() -> Result<SchemaRegistry, HostError> {
+    SchemaRegistry::with_bundled_schemas().map_err(|source| HostError::Schema {
+        path: "<bundled>".into(),
+        source,
+    })
+}
+
+pub(crate) fn open_store(database: &Path) -> Result<arcs::store::SqliteArtifactStore, HostError> {
+    if let Some(parent) = database.parent() {
+        std::fs::create_dir_all(parent).map_err(|source| HostError::Io {
+            path: parent.into(),
             source,
         })?;
+    }
+    arcs::store::SqliteArtifactStore::open(database).map_err(HostError::Store)
+}
+
+/// Statusabfragen verwenden ausschließlich die gebündelten Core-Verträge.
+/// Die Adapterinstallation kann während einer Wartung unvollständig sein.
+pub(crate) fn open_status_store(
+    path: &Path,
+) -> Result<(arcs::store::SqliteArtifactStore, SchemaRegistry), HostError> {
+    let (path, config) = read_host_config(path)?;
+    let base = path.parent().expect("canonical config has a parent");
+    let schemas = bundled_schemas()?;
+    let store = open_store(&resolve(base, &config.database)?)?;
+    store.bind_schemas(&schemas).map_err(HostError::Store)?;
+    Ok((store, schemas))
+}
+
+impl PreparedConfig {
+    /// Dateien und statische Konfiguration vor Datenbank und Childs prüfen.
+    pub fn load(path: &Path) -> Result<Self, HostError> {
+        let (path, config) = read_host_config(path)?;
         let base = path.parent().expect("canonical config has a parent");
-        let config: HostConfig = read_json(&path)?;
         crate::resource_policy::validate(&config.resource_pools, None)?;
-        if config.config_version != 1 {
-            return Err(invalid("supported config_version is 1"));
-        }
         if !identifier(&config.node_id, 64) {
             return Err(invalid(
                 "node_id must contain 1..64 ASCII letters, digits, '.', '_' or '-'",
@@ -254,11 +279,7 @@ impl PreparedConfig {
             .as_ref()
             .map(|path| resolve(base, path))
             .transpose()?;
-        let mut schemas =
-            SchemaRegistry::with_bundled_schemas().map_err(|source| HostError::Schema {
-                path: "<bundled>".into(),
-                source,
-            })?;
+        let mut schemas = bundled_schemas()?;
         schemas
             .register_json(include_str!("../schemas/request-definition.schema.json"))
             .map_err(|source| HostError::Schema {

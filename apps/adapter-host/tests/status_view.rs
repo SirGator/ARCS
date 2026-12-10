@@ -460,6 +460,13 @@ fn cli_releases_only_the_requested_status_while_the_runtime_owns_its_journal() {
     drop(runtime);
     drop(host);
 
+    // Während einer Adapterwartung sind die gespeicherten Arbeitsstände
+    // weiterhin über die gebündelten Verträge lesbar.
+    let mut config = fixture.read("host.json");
+    config["adapters"][0]["program"] = "uninstalled-adapter".into();
+    config["schemas"][0] = "unavailable-adapter-schema.json".into();
+    fixture.write("host.json", config);
+    assert!(Host::open(fixture.directory.join("host.json")).is_err());
     let reopened = cli(personal("stand"), true);
     assert_eq!(reopened["entries"], own["entries"]);
     assert_ne!(reopened["receipt_version_id"], own["receipt_version_id"]);

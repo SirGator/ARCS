@@ -54,8 +54,9 @@ und Zweck für die anfragende Person fest. Für eine Aufgabe der Beispielroute
 ./target/debug/arcs-host --config apps/adapter-host/config/roles/host.json --status-command status.json
 ```
 
-Der Befehl öffnet den konfigurierten Core-Store und funktioniert auch während
-der Host Aufgaben bearbeitet. Das JSON-Feld `status` enthält die freigegebenen
+Der Befehl öffnet den konfigurierten Core-Store mit den eingebauten Schemas.
+Arbeitsstände bleiben damit auch während der Ausführung und beim Austausch
+von Adapterprogrammen oder deren Schemadateien abrufbar. Das JSON-Feld `status` enthält die freigegebenen
 Arbeitsstände in `entries`, die zugehörigen Verbrauchsmessungen in `estimates`
 und die gespeicherte `receipt_version_id`. Eine Anfrage ohne sichtbare Arbeit
 liefert leere Listen und einen Beleg. Das optionale Feld `runtime_id` in der

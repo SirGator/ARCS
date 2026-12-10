@@ -15,7 +15,7 @@
 
 use std::path::Path;
 
-use crate::config::PreparedConfig;
+use crate::config::open_status_store;
 use arcs::core::{Classification, SchemaRegistry};
 use arcs::runtime::release::{InformationRelease, ReleaseAuthority, ReleaseQuery, ReleaseService};
 use arcs::runtime::work_context::AuthorityScope;
@@ -91,12 +91,8 @@ impl StatusCommand {
     /// Fragt den konfigurierten Core ab. Auch bei laufendem Host genügt eine
     /// eigene Store-Verbindung für die Sicht und ihren Freigabebeleg.
     pub fn apply_to_config(self, path: &Path) -> Result<StatusReport, HostError> {
-        let config = PreparedConfig::load(path)?;
-        let store = config.open_store()?;
-        store
-            .bind_schemas(&config.schemas)
-            .map_err(HostError::Store)?;
-        self.release(&config.schemas, &store)
+        let (store, schemas) = open_status_store(path)?;
+        self.release(&schemas, &store)
     }
 
     /// Beantwortet die Anfrage aus dem Core.
