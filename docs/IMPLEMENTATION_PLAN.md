@@ -174,6 +174,11 @@
 > Runtime bestimmen gemeinsam, zu welchem Arbeitsstand eine Messung gehört.
 > [Nachweis und Grenzen](ZWISCHENBERICHT_2026-12-10_STATUS.md).
 >
+> Für TEST-12 gibt es einen reproduzierbaren CPU-Vergleich zwischen einem
+> gemeinsamen Host und getrennten Vollinstanzen. Er prüft dieselben
+> Solverergebnisse, Kontextidentitäten und Aufrufzahlen über einen Neustart.
+> [Versuchsaufbau und Messwerte](ZWISCHENBERICHT_2026-12-10_KONTEXTVERGLEICH.md).
+>
 > Elfter Slice der Erweiterung: Organisationsmodell und epistemisches
 > Register nach BIZ-01 und BIZ-02. Der Core konnte Rollen, Ziele, Regeln,
 > Budgets, Fristen, Stakeholder, Risiken und Entscheidungsverantwortung
