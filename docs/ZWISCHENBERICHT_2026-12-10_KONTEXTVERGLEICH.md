@@ -147,9 +147,53 @@ abgegrenzter Implementierungsauftrag bearbeitet. Die Integration prüfte
 den Standardlauf, den Kontrollwert für die Eulersche Phi-Funktion und die
 Release-Messungen beider Topologien.
 
+## Statusabfrage während der Berechnung
+
+Mit `--status-under-load` stellt die Host-CLI zwei Anfragen, sobald alle
+Solver rechnen. Die Betreiberrolle fragt einen wartenden Arbeitskontext
+ab. Danach fragt ein Gast beim selben Host den Arbeitsstand ab. Der Timer
+umfasst den CLI-Prozessstart, den Zugriff auf den laufenden Store, den
+gespeicherten Freigabebeleg und das Ende des CLI-Prozesses. Bei getrennten
+Instanzen richten sich beide Anfragen an den ersten Host.
+
+```bash
+python3 apps/adapter-host/benchmarks/parallel_solver_scaling.py \
+  --status-under-load --bin-dir target/release --lanes 2 4 8 --repeats 3
+```
+
+Die Release-Binaries und das Skript entsprechen Commit `48f0230`.
+Die erste zu untersuchende Zahl ist im Lasttest 8 000 000. Die Solver
+erfassen ihre Prozess-CPU-Zeit nach jeweils 2 048 ggT-Berechnungen. Zu
+jedem CLI-Aufruf werden vollständige Rechenintervalle sowie der nachweisbare
+CPU-Fortschritt zwischen Messpunkten innerhalb des CLI-Zeitfensters gezählt.
+
+| Rechnende Solver | Hosts | Betreiberabfrage (ms) | Gastabfrage (ms) |
+| ---: | --- | ---: | ---: |
+| 2 | gemeinsam | 39,6 | 27,3 |
+| 2 | getrennt | 40,8 | 61,0 |
+| 4 | gemeinsam | 43,1 | 33,8 |
+| 4 | getrennt | 43,2 | 39,1 |
+| 8 | gemeinsam | 60,6 | 41,3 |
+| 8 | getrennt | 52,1 | 60,2 |
+
+Die Werte sind Mediane aus drei Wiederholungen. Bei allen 36 Aufrufen
+rechnete jeder zugelassene Solver während des Aufrufs nachweisbar weiter.
+Jede Betreiberantwort enthielt den erwarteten Arbeitsstand, seine
+Verbrauchsschätzung und den Beleg mit zwei Herkunftsverweisen. Alle
+Gastantworten enthielten leere Eintrags- und Schätzlisten, auch die
+zugehörigen Belege hatten keine Herkunftsverweise. Die gemessenen
+Einzellatenzen lagen zwischen 23,0 und 125,4 ms.
+[Einzelmessungen und CPU-Nachweise](MESSWERTE_2026-12-10_STATUS_UNTER_LAST.jsonl)
+
+Der Implementierungsauftrag umfasste Worker-Zeitmessung, beide CLI-Aufrufe
+und den Abgleich mit den gespeicherten Belegen. Geprüft wurden auch die
+Zurückweisung unvollständiger Zeitüberlappung und fehlenden CPU-Fortschritts.
+Die Integration hat die Intervalle und Beleganzahlen aller Release-Läufe
+aus den Rohdaten überprüft.
+
 ## Reichweite
 
 Der Vergleich deckt wartende Prüfentscheidungen, eine interaktive CPU-Route
-und parallele CPU-Solver ab. Für TEST-12 stehen unter anderem interaktive
-Anfragen bei ausgelasteten Solvern, Fairness bei gemischten Prioritäten sowie
+und parallele CPU-Solver einschließlich Statusabfragen unter Last ab. Für
+TEST-12 stehen unter anderem die Latenz neuer Solveraufträge unter gemischten Prioritäten sowie
 Messungen von VRAM, Modelltoken und Kosten aus.
