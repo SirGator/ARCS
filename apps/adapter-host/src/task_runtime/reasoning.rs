@@ -174,35 +174,18 @@ impl TaskRuntime {
         self.journal
             .bind_reasoning(sequence, &request.request_id, budget)?;
         let unavailable = recovery.is_some() && host.recovery_adapter_unavailable(&request)?;
-        let result = if unavailable {
-            host.reject_quarantined_recovery(request, inputs).map(Some)
+        let poll = if unavailable {
+            host.reject_quarantined_recovery(request, inputs)
+                .map(Some)
+                .map_err(Into::into)
         } else {
             host.poll_reason_with_data(request, inputs, self.config.max_concurrent_reasoning)
         };
-        match result {
-            Ok(Some(result)) => {
-                // Der abgeschlossene Aufruf bindet Ressourcen. Eine gespeicherte
-                // Antwort, die ohne neuen Aufruf wiedergegeben wird, bindet
-                // keine erneut und wird deshalb nicht erneut gezählt.
-                if result.usage.dispatched {
-                    self.record_reasoning_usage(host, sequence, result.usage)?;
-                }
-                Ok(Some(result))
-            }
-            Ok(None) => Ok(None),
-            Err(error) => {
-                // Ein Aufruf ohne Ergebnis hat dennoch Ressourcen gebunden.
-                // Ein Fehler des Core hat dagegen keinen Aufruf ausgelöst, und
-                // ein bereits aufgezeichneter Fehler wird ohne neuen Aufruf
-                // wiedergegeben.
-                if !is_core_failure(&error)
-                    && !matches!(
-                        error,
-                        HostError::Reasoning(arcs::reasoning::ReasoningError::RecordedFailure(_))
-                    )
-                {
-                    self.record_failed_reasoning(host, sequence)?;
-                }
+        self.record_reasoning_poll(host, sequence, &poll)?;
+        match poll {
+            Ok(result) => Ok(result),
+            Err(failure) => {
+                let error = failure.source;
                 match recovery.as_ref() {
                     Some(definition) if !is_core_failure(&error) => match host
                         .prepare_reasoning_recovery(definition, self.recovery_now(now_unix_ms)?)?
@@ -218,6 +201,22 @@ impl TaskRuntime {
                     _ => Err(error),
                 }
             }
+        }
+    }
+
+    /// Attribute collected calls to their task even when it is paused.
+    pub(super) fn record_reasoning_poll(
+        &self,
+        host: &Host,
+        sequence: u64,
+        poll: &crate::runtime::ReasoningPoll,
+    ) -> Result<(), HostError> {
+        match poll {
+            Ok(Some(result)) if result.usage.dispatched => {
+                self.record_reasoning_usage(host, sequence, result.usage)
+            }
+            Err(failure) if failure.called_adapter => self.record_failed_reasoning(host, sequence),
+            _ => Ok(()),
         }
     }
 }

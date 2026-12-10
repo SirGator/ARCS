@@ -1,4 +1,5 @@
 //! Begrenzte externe Reasoning-Arbeit. Nur der Host schreibt in den Core-Store.
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, Receiver, TryRecvError};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
@@ -14,7 +15,27 @@ use arcs::runtime::InvocationStatus;
 
 use super::*;
 
+/// A failed poll can precede adapter delivery (e.g. resource contention).
+pub(crate) struct ReasoningPollError {
+    pub(crate) source: HostError,
+    pub(crate) called_adapter: bool,
+}
+
+impl From<HostError> for ReasoningPollError {
+    fn from(source: HostError) -> Self {
+        Self {
+            source,
+            called_adapter: false,
+        }
+    }
+}
+
+pub(crate) type ReasoningPoll = Result<Option<ReasoningResult>, ReasoningPollError>;
+
 pub(in crate::runtime) struct PendingReasoning {
+    // The worker claims the call immediately before invoking the reasoner.
+    // On timeout the collector closes this gate before aborting the endpoints.
+    call_claimed: Arc<AtomicBool>,
     pub(super) prepared: PreparedReasoning,
     fingerprint: String,
     pub(in crate::runtime) resources: HashSet<AdapterId>,
@@ -43,17 +64,17 @@ impl Host {
         request: ReasoningRequestV2,
         inputs: &[InputDataSelection],
         limit: usize,
-    ) -> Result<Option<ReasoningResult>, HostError> {
+    ) -> ReasoningPoll {
         self.reap_discarded_reasoning();
         let key = Self::reasoning_key(&request);
         let fingerprint = serde_json::to_string(&(&request, inputs))
             .map_err(|error| invalid(error.to_string()))?;
         if let Some(job) = self.reasoning_jobs.get(&key) {
             if job.discarded {
-                return Err(invalid("reasoning request was cancelled"));
+                return Err(invalid("reasoning request was cancelled").into());
             }
             if job.fingerprint != fingerprint {
-                return Err(invalid("running reasoning request identity changed"));
+                return Err(invalid("running reasoning request identity changed").into());
             }
             return self.collect_pending_reasoning(&key);
         }
@@ -96,7 +117,7 @@ impl Host {
             ReasoningPreparation::Dispatch(prepared) => *prepared,
         };
         if recorded {
-            return Err(invalid("recorded reasoning state changed during admission"));
+            return Err(invalid("recorded reasoning state changed during admission").into());
         }
         let invocation = prepared.invocation().clone();
         let deadline = Instant::now() + Duration::from_millis(invocation.budget.max_runtime_ms);
@@ -108,11 +129,12 @@ impl Host {
             .map(|adapter| Arc::clone(&adapter.endpoint))
             .collect();
         let (send, response) = mpsc::sync_channel(1);
+        let call_claimed = Arc::new(AtomicBool::new(false));
+        let worker_claim = Arc::clone(&call_claimed);
         let worker = thread::Builder::new()
             .name("arcs-reasoning".into())
             .spawn(move || {
                 let response = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-                    let started = Instant::now();
                     let sources: Vec<_> = sources
                         .iter()
                         .map(|source| source.as_ref() as &dyn arcs::adapters::data::DataAdapter)
@@ -122,13 +144,11 @@ impl Host {
                         &invocation.input_data,
                         &sources,
                     )?;
-                    if started.elapsed() >= Duration::from_millis(invocation.budget.max_runtime_ms)
-                    {
+                    if Instant::now() >= deadline || worker_claim.swap(true, Ordering::Relaxed) {
                         return Err(ReasoningError::AdapterCall(AdapterCallError::Timeout));
                     }
-                    let budget = invocation.budget.max_runtime_ms;
                     let result = endpoint.propose_with_data(&invocation, &inputs)?;
-                    if started.elapsed() > Duration::from_millis(budget) {
+                    if Instant::now() > deadline {
                         return Err(ReasoningError::AdapterCall(AdapterCallError::Timeout));
                     }
                     Ok(result)
@@ -145,6 +165,7 @@ impl Host {
                 self.reasoning_jobs.insert(
                     key,
                     PendingReasoning {
+                        call_claimed,
                         prepared,
                         fingerprint,
                         resources,
@@ -166,33 +187,23 @@ impl Host {
                     ))),
                 )
                 .map(Some)
-                .map_err(HostError::Reasoning),
+                .map_err(|error| HostError::Reasoning(error).into()),
         }
     }
 
     /// Collect only an existing worker. This entry point never prepares or
     /// dispatches a new request, including after a host restart.
-    fn collect_pending_reasoning(
-        &mut self,
-        key: &str,
-    ) -> Result<Option<ReasoningResult>, HostError> {
+    fn collect_pending_reasoning(&mut self, key: &str) -> ReasoningPoll {
         let Some(job) = self.reasoning_jobs.get(key) else {
             return Ok(None);
         };
         let (response, aborted) = match job.response.try_recv() {
             Ok(response) => (response, false),
             Err(TryRecvError::Empty) if Instant::now() < job.deadline => return Ok(None),
-            Err(TryRecvError::Empty) => {
-                for adapter in &self.adapters {
-                    if job.resources.contains(&adapter.config.grant.adapter_id) {
-                        adapter.endpoint.abort();
-                    }
-                }
-                (
-                    Err(ReasoningError::AdapterCall(AdapterCallError::Timeout)),
-                    true,
-                )
-            }
+            Err(TryRecvError::Empty) => (
+                Err(ReasoningError::AdapterCall(AdapterCallError::Timeout)),
+                true,
+            ),
             Err(TryRecvError::Disconnected) => (
                 Err(ReasoningError::AdapterCall(AdapterCallError::Unavailable(
                     "reasoning worker disconnected".into(),
@@ -200,6 +211,14 @@ impl Host {
                 false,
             ),
         };
+        let called_adapter = job.call_claimed.swap(true, Ordering::Relaxed);
+        if aborted {
+            for adapter in &self.adapters {
+                if job.resources.contains(&adapter.config.grant.adapter_id) {
+                    adapter.endpoint.abort();
+                }
+            }
+        }
         let job = self
             .reasoning_jobs
             .remove(key)
@@ -223,13 +242,16 @@ impl Host {
         self.reasoning_service()
             .finish(job.prepared, response)
             .map(Some)
-            .map_err(HostError::Reasoning)
+            .map_err(|source| ReasoningPollError {
+                source: HostError::Reasoning(source),
+                called_adapter,
+            })
     }
 
     pub(crate) fn collect_reasoning_requests(
         &mut self,
         requests: &HashSet<String>,
-    ) -> Vec<(String, Result<Option<ReasoningResult>, HostError>)> {
+    ) -> Vec<(String, ReasoningPoll)> {
         let pending: Vec<_> = self
             .reasoning_jobs
             .iter()

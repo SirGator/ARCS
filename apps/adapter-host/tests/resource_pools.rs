@@ -117,6 +117,30 @@ fn two_adapters_share_one_gpu_while_an_unclaimed_operation_can_progress() {
             .iter()
             .any(|w| w.route_id == "b" && w.resource == "gpu" && w.available == 0)
     );
+    let waiting_task = tick
+        .waiting_resources
+        .iter()
+        .find(|w| w.route_id == "b")
+        .unwrap()
+        .sequence
+        .to_string();
+    for _ in 0..3 {
+        runtime.tick(&mut host).unwrap();
+    }
+    let usage = runtime.resource_usages(&host).unwrap();
+    assert!(
+        !usage
+            .iter()
+            .any(|entry| entry.kind == "task" && entry.id == waiting_task)
+    );
+    assert_eq!(
+        usage
+            .iter()
+            .find(|entry| entry.kind == "service")
+            .unwrap()
+            .model_calls,
+        1
+    );
     let reports = host.report().unwrap().resource_pools;
     assert_eq!(reports[0].capacity, 1);
     assert_eq!(reports[0].available, 0);
@@ -131,6 +155,23 @@ fn two_adapters_share_one_gpu_while_an_unclaimed_operation_can_progress() {
     });
     assert_eq!(used(&host, "gpu"), 0);
     assert_eq!(f.count("b", "attempts"), 1);
+    let usage = runtime.resource_usages(&host).unwrap();
+    assert_eq!(
+        usage
+            .iter()
+            .find(|entry| entry.kind == "task" && entry.id == waiting_task)
+            .unwrap()
+            .model_calls,
+        1
+    );
+    assert_eq!(
+        usage
+            .iter()
+            .find(|entry| entry.kind == "service")
+            .unwrap()
+            .model_calls,
+        3
+    );
     host.shutdown().unwrap();
 }
 

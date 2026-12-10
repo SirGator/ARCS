@@ -99,6 +99,7 @@ pub(super) fn is_core_failure(error: &HostError) -> bool {
     matches!(
         error,
         HostError::Store(_)
+            | HostError::Resource(_)
             | HostError::Reduction(_)
             | HostError::Input {
                 source: arcs::input::InputError::Store(_),

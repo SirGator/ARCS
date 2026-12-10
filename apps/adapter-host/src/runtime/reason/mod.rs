@@ -2,6 +2,7 @@
 mod cancellation;
 mod jobs;
 pub(super) use jobs::PendingReasoning;
+pub(crate) use jobs::ReasoningPoll;
 
 use super::*;
 use arcs::adapters::input_data::{InputDataDescriptor, InputDataSelection, InputDataService};

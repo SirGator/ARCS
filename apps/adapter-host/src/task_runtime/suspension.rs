@@ -178,8 +178,10 @@ impl TaskRuntime {
                 continue;
             }
             let requests = std::collections::HashSet::from([id]);
-            for (_, result) in host.collect_reasoning_requests(&requests) {
-                if let Err(error) = result {
+            for (_, poll) in host.collect_reasoning_requests(&requests) {
+                self.record_reasoning_poll(host, sequence, &poll)?;
+                if let Err(failure) = poll {
+                    let error = failure.source;
                     let route = self.raw_route_for_job(host, sequence, &route)?;
                     // An opted-in request is evaluated through its immutable
                     // Core failure evidence after resume. Never dispatch or

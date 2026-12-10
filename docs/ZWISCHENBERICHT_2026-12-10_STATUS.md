@@ -31,6 +31,14 @@ die tatsächlich gespeicherten Versionen beider Zähler. Die Transaktionsgrenze
 umfasst die beiden Verbrauchsartefakte. Das Aufgabenjournal wird separat
 fortgeschrieben.
 
+Bei konkurrierenden Tasks zählt der Host einen fehlgeschlagenen Modellaufruf
+erst, wenn der Worker den Reasoner aufgerufen hat. Warten auf einen
+Ressourcenpool und lokale Ablehnungen erzeugen keine Verbrauchsprobe. Trifft
+eine Antwort während einer Aufgabenpause ein, bucht der Host sie beim Abholen.
+Beim Fortsetzen liest die Aufgabe das gespeicherte Ergebnis. Die Tests
+vergleichen die Zählerstände mit den tatsächlich im Adapter eingegangenen
+Aufrufen, auch nach einem Neustart mit gespeichertem Fehler.
+
 Der Freigabebeleg trägt den Zweck der Anfrage. Seine Herkunft nennt die
 freigegebenen Kontextversionen und die tatsächlich verwendeten Versionen der
 Prüfberichte, Entscheidungen und Messungen. Bei konkurrierenden Anfragen

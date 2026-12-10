@@ -81,6 +81,16 @@ fn db(f: &Fixture) -> rusqlite::Connection {
     rusqlite::Connection::open(f.directory.join("runtime.sqlite")).unwrap()
 }
 
+fn task_calls(host: &Host, runtime: &TaskRuntime, sequence: u64) -> u64 {
+    let task = sequence.to_string();
+    runtime
+        .resource_usages(host)
+        .unwrap()
+        .into_iter()
+        .find(|usage| usage.kind == "task" && usage.id == task)
+        .map_or(0, |usage| usage.model_calls)
+}
+
 #[test]
 fn a_paused_worker_is_collected_and_frees_its_session_for_unrelated_work() {
     let f = Fixture::new();
@@ -117,6 +127,7 @@ fn a_paused_worker_is_collected_and_frees_its_session_for_unrelated_work() {
         plan_support::artifacts(&host, "arcs.solution_candidate.nearest.v1").len(),
         2
     );
+    assert_eq!(task_calls(&host, &runtime, 1), 1);
     resume(&mut runtime, &mut host, 1, "resume-main");
     until(&mut host, &mut runtime, |_, r| {
         r.report(0).unwrap().ready_for_review == 2
@@ -127,6 +138,7 @@ fn a_paused_worker_is_collected_and_frees_its_session_for_unrelated_work() {
         "cached result was dispatched again"
     );
     assert_eq!(runtime.report(0).unwrap().paused_jobs, 0);
+    assert_eq!(task_calls(&host, &runtime, 1), 1);
     host.shutdown().unwrap();
 }
 
@@ -722,6 +734,7 @@ fn a_failed_paused_response_survives_a_lost_queue_update_and_is_not_implicitly_r
         assert!(Instant::now() < end);
         std::thread::sleep(Duration::from_millis(3));
     }
+    assert_eq!(task_calls(&host, &runtime, 1), 1);
     db(&f).execute_batch("DROP TRIGGER lost_failure").unwrap();
     host.shutdown().unwrap();
     drop(runtime);
@@ -732,6 +745,7 @@ fn a_failed_paused_response_survives_a_lost_queue_update_and_is_not_implicitly_r
     assert_eq!(tick.failed.len(), 1);
     assert_eq!(f.count("a", "attempts"), 1);
     assert!(tick.failed[0].error.contains("RecordedFailure"));
+    assert_eq!(task_calls(&host, &runtime, 1), 1);
     host.shutdown().unwrap();
 }
 
