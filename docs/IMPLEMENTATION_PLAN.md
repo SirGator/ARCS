@@ -196,6 +196,12 @@
 > Eingaben bei gewichteter und gleicher Priorität. Der lokale Nachweis
 > umfasst drei Laufpaare und 300 geprüfte Aufträge einschließlich Neustart.
 > [Mischlast, Konkurrenzbeobachtungen und Wartezeiten](ZWISCHENBERICHT_2026-12-10_MISCHLAST.md).
+> Ein weiterer Test hält den einzigen Solverplatz gezielt besetzt, während
+> beide Klassen ihre Aufrufe anmelden, und füllt die wartenden Aufgaben nach.
+> Die Runtime gewichtet auch die Vergabe frei gewordener Worker. Ein Versuch
+> bei belegter Kapazität verbraucht keinen Platz im Umlauf der Workerstarts.
+> Der Benchmark zählt und prüft jede tatsächliche Zustellung beim Solver.
+> [Ausführbarer Benchmark](../apps/adapter-host/benchmarks/physical_admissions.py).
 >
 > Elfter Slice der Erweiterung: Organisationsmodell und epistemisches
 > Register nach BIZ-01 und BIZ-02. Der Core konnte Rollen, Ziele, Regeln,
@@ -411,9 +417,10 @@
 > ihre Prioritäten additiv aus festen Routen oder autorisierten Vorlagen, ohne
 > Core-Ergebnisse neu zu erzeugen. Vier Scheduler- und fünf Prozess-Tests prüfen
 > Gewichte, fortlaufende Eingaben, Rollback, Neustarts, Migration und Modellgrenzen.
-> Die Zusage betrifft Auswahlversuche innerhalb einer Runtime; Ressourcenfairness
-> über Runtimes/Hosts, Preemption und vollständige Latenz-/Durchsatzmessungen bleiben
-> offen. PAR-05 und PAR-12 sind damit teilweise umgesetzt, nicht abgenommen.
+> Die reguläre Auswahl und die spätere Vergabe frei gewordener Worker haben
+> eigene Umläufe je Journal. Ressourcenfairness über mehrere Runtimes oder Hosts,
+> Preemption und vollständige Latenz- und Durchsatzmessungen bleiben offen.
+> PAR-05 und PAR-12 sind teilweise umgesetzt.
 
 > Dreizehnter Slice gemäß v3 §7.2 PAR-07/PAR-10 und §8.2 LNG-01/LNG-06:
 > Feste Routen und autorisierte Vorlagen können mit `max_lifetime_ms` eine

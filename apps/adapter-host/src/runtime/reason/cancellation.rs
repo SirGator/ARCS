@@ -23,7 +23,8 @@ impl Host {
             .map(|(key, job)| PendingReasoningRequest {
                 invocation: key,
                 request: &job.prepared.invocation().request_id,
-                contended: job.collection_requested,
+                contended: job.collection_requested
+                    && (job.worker.is_finished() || Instant::now() >= job.deadline),
             })
     }
     /// Erst nach dem dauerhaften Abbruch der beauftragenden Runtime aufrufen.

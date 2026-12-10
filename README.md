@@ -685,12 +685,16 @@ während paralleler CPU-Arbeit ab. Das zweite füllt die Aufgabenqueue,
 speist interaktive und Hintergrundaufträge nach und öffnet anschließend
 denselben Store erneut. Der Lauf prüft die Ergebnisse am unabhängigen
 Rechenverfahren und zählt die tatsächlichen Adapteraufrufe.
+Ein drittes Szenario gibt den einzigen Solverplatz einzeln frei, nachdem
+Aufgaben beider Prioritäten ihren Bedarf angemeldet haben. Es prüft, wie
+viele interaktive Aufträge eine wartende Hintergrundklasse überholen.
 [Workflow für Runtime-Benchmarks](.github/workflows/runtime-benchmarks.yml)
 und [Mischlastvergleich mit Messdaten](docs/ZWISCHENBERICHT_2026-12-10_MISCHLAST.md).
 
 ```bash
 cargo build --locked --release --bins -p arcs-host -p arcs-json-input -p arcs-example-reasoner
 python3 apps/adapter-host/benchmarks/mixed_queue.py --bin-dir target/release --policy compare
+python3 apps/adapter-host/benchmarks/physical_admissions.py --bin-dir target/release
 python3 apps/adapter-host/benchmarks/parallel_solver_scaling.py --bin-dir target/release --lanes 2 --status-under-load
 ```
 

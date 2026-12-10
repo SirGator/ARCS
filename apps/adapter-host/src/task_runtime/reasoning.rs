@@ -1,9 +1,46 @@
 //! Aufgabenschritte und Reason-Manager verbinden; keine Journal-SQL-Abfragen.
 use super::*;
+use crate::runtime::ReasoningAdmission;
+use arcs::adapters::AdapterId;
 use arcs::reasoning::{ContextSelection, ReasoningRequestV2};
 use arcs::runtime::{InvocationKind, deterministic_invocation_id};
+use std::collections::BTreeMap;
+
+// Binary input endpoints come from configured goal sources. Together with the selected
+// reasoner, the exact footprint bounds nominations independently of job IDs and payloads.
+#[derive(Default)]
+pub(super) struct ReasoningWaiters(BTreeMap<(u8, Vec<AdapterId>), u64>);
 
 impl TaskRuntime {
+    pub(super) fn next_dispatch(
+        &mut self,
+        host: &Host,
+    ) -> Result<Option<journal::dispatch::SelectedTask>, HostError> {
+        let mut ready: Vec<_> = self
+            .reasoning_waiters
+            .0
+            .iter()
+            .filter(|((_, endpoints), _)| {
+                host.can_retry_reasoning(endpoints, self.config.max_concurrent_reasoning)
+            })
+            .map(|(key, seq)| (key.clone(), *seq))
+            .collect();
+        if !ready.is_empty() {
+            let order = self.journal.reasoning_order()?;
+            ready.sort_unstable_by_key(|((priority, _), sequence)| {
+                (order.iter().position(|p| p == priority), *sequence)
+            });
+            for (key, sequence) in ready {
+                self.reasoning_waiters.0.remove(&key);
+                // Reread the ordinary task gates, including pause, joins and tick limits.
+                if let Some(task) = self.journal.retry_reasoning(sequence)? {
+                    return Ok(Some(task));
+                }
+            }
+        }
+        self.journal.next()
+    }
+
     pub(super) fn advance_job(
         &mut self,
         host: &mut Host,
@@ -182,6 +219,7 @@ impl TaskRuntime {
         )?;
         let unavailable = recovery.is_some() && host.recovery_adapter_unavailable(&request)?;
         let request_id = request.request_id.clone();
+        let mut admission = ReasoningAdmission::Unchanged;
         let poll = if unavailable {
             host.reject_quarantined_recovery(request, inputs)
                 .map(Some)
@@ -192,8 +230,23 @@ impl TaskRuntime {
                 inputs,
                 self.config.max_concurrent_reasoning,
                 &self.journal.path,
+                &mut admission,
             )
         };
+        match admission {
+            ReasoningAdmission::Waiting(endpoints) => {
+                self.reasoning_waiters
+                    .0
+                    .entry((route.priority, endpoints))
+                    .or_insert(sequence);
+            }
+            outcome => {
+                self.reasoning_waiters.0.retain(|_, seq| *seq != sequence);
+                if matches!(outcome, ReasoningAdmission::Started) {
+                    self.journal.reasoning_started(route.priority)?;
+                }
+            }
+        }
         self.record_reasoning_poll(host, sequence, &request_id, &poll)?;
         match poll {
             Ok(result) => Ok(result),

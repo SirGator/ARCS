@@ -49,7 +49,7 @@ Die Klassen teilen sich einen wiederholten Umlauf mit 15 Plätzen:
 
 Die Plätze sind ineinander verschachtelt. Leere Klassen werden sofort
 übersprungen. Eine durchgehend auswählbare Klasse erhält deshalb spätestens
-nach 15 erfolgreichen Auswahlen wieder einen Schritt. Innerhalb jeder Klasse
+nach 15 regulären Auswahlen wieder einen Schritt. Innerhalb jeder Klasse
 wechseln sich die Aufgaben nach ihrer Sequence ab. Der Umlauf friert die
 Obergrenze seiner Aufgabengruppe ein: Neue Eingaben können laufende ältere
 Aufgaben nicht durch immer höhere Sequences dauerhaft vom nächsten Turn
@@ -65,15 +65,37 @@ Goals erhalten dagegen weiterhin Prüfschritte: Nach einem Absturz kann die
 Entscheidung bereits im Core vorliegen, während das Journal noch wartet.
 Diese Prüfung startet keinen Reasoner und erteilt keine neue Freigabe.
 
-Wenn eine ausgewählte Aufgabe auf einen bereits fertig gerechneten Worker
-trifft, kann der Host dessen Antwort vor dem nächsten regulären Turn des
-Besitzers abholen. Das gilt bei belegtem Workerlimit, Adapter oder
-Ressourcenpool. Das Journal des Besitzers prüft Kontrollzustand und Frist
-und verbucht den Aufruf. Die nächste fachliche Entscheidung der Aufgabe
-bleibt an ihren regulären Turn gebunden. Ein laufender Aufruf behält seinen
-Platz bis zur Antwort oder zur Behandlung seiner Deadline.
+### Wenn mehrere Aufgaben denselben Solverplatz brauchen
 
-Umlaufplatz, Klassenzeiger, Gruppengrenze und Auswahlzähler liegen im
+Trifft eine Aufgabe auf ein belegtes Workerlimit, einen belegten Adapter
+oder einen vollen Ressourcenpool, merkt der Host den Bedarf. Sobald ein
+umkämpfter Worker fertig ist oder seine Frist erreicht, kann das Journal
+des Besitzers ihn vor dessen nächstem regulären Turn abrechnen. Zuvor prüft
+es Kontrollzustand und Frist. Die nächste fachliche Entscheidung der Aufgabe
+bleibt an einen späteren Turn gebunden.
+
+Für die Vergabe frei gewordener Plätze hat jedes Journal einen zweiten
+gewichteten Umlauf. Nur ein neu gestarteter Reasoning-Worker bewegt dessen
+Zeiger. Ist der Solver belegt, können beide Prioritäten ihren Bedarf deshalb
+mehrmals anmelden, ohne ihre nächsten Plätze zu verbrauchen. Ein geeigneter
+Wiederholungsversuch durchläuft dieselben Kontrollen für Pause, Frist,
+Budget, Adapter und Ressourcen wie jede andere Auswahl. Er verbraucht einen
+der konfigurierten Schritte pro Tick.
+
+Der Zeiger für Workerstarts überdauert das erneute Öffnen des Journals.
+Die Runtime merkt sich pro Priorität und Kombination benötigter Endpunkte
+eine wartende Aufgabe. Bei binären Eingaben gehören deren Quelladapter zu
+dieser Kombination. Nach einem Neustart entstehen diese Hinweise beim
+nächsten Versuch mit belegten Ressourcen erneut. Eine Aufgabe kann nach
+dem Workerstart noch beim Lesen ihrer Eingaben scheitern. Im Benchmark
+bestätigt der externe Solver deshalb jeden empfangenen Aufruf selbst.
+
+Die Gewichte verteilen Gelegenheiten zwischen Klassen. Die individuelle
+Wartezeit hängt zusätzlich von den anderen Aufgaben der Klasse und den
+benötigten Ressourcen ab. Ein bevorzugter Wiederholungsversuch lässt
+den regulären Klassenzeiger und die eingefrorene Gruppengrenze stehen.
+
+Der reguläre Umlaufplatz, Klassenzeiger, Gruppengrenze und Auswahlzähler liegen im
 bestehenden operativen SQLite-Journal. Ihre Änderung und die Besuchsmarkierung
 des aktuellen Ticks werden gemeinsam committed, bevor Core-Zugriffe oder
 externe I/O beginnen. Ein Absturz kann einen Turn verbrauchen, ohne dass der
@@ -118,8 +140,14 @@ cargo test -p arcs-host --lib task_runtime::journal::dispatch --locked --offline
 cargo test -p arcs-host --test task_priorities --locked --offline
 ```
 
-Vier Scheduler-Tests prüfen Gewichte, Klassen- und Aufgabenfortschritt bei
+Die Scheduler-Tests prüfen Gewichte, Klassen- und Aufgabenfortschritt bei
 fortlaufenden Eingaben, ausgesparte Wartezustände, einmalige Tick-Besuche und
 atomaren Rollback. Fünf Prozess-Tests prüfen wiederholte Einzelschritt-Neustarts,
 einen vollständigen Host-Neustart, Migration dynamischer Schritte, unveränderte
 Standardidentität und die Ablehnung einer Prioritätsvergabe durch das Modell.
+
+Die Integrationssuite prüft die tatsächliche Vergabe eines Solverplatzes
+auch bei Abbruch, Pause, Neustart und einem zweiten unabhängigen Adapter.
+Der Release-Benchmark erfasst die Reihenfolge direkt beim externen Solver.
+Er speist eine zweite Gruppe ein, während Aufgaben der ersten noch warten.
+[Versuchsaufbau und Messdaten](../../../docs/ZWISCHENBERICHT_2026-12-10_MISCHLAST.md)

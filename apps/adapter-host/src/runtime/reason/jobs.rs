@@ -41,6 +41,14 @@ impl From<HostError> for ReasoningPollError {
 
 pub(crate) type ReasoningPoll = Result<Option<ReasoningResult>, ReasoningPollError>;
 
+#[derive(Default)]
+pub(crate) enum ReasoningAdmission {
+    #[default]
+    Unchanged,
+    Waiting(Vec<AdapterId>),
+    Started,
+}
+
 pub(in crate::runtime) struct PendingReasoning {
     // The worker claims the call immediately before invoking the reasoner.
     // On timeout the collector closes this gate before aborting the endpoints.
@@ -76,6 +84,7 @@ impl Host {
         inputs: &[InputDataSelection],
         limit: usize,
         journal: &Path,
+        admission: &mut ReasoningAdmission,
     ) -> ReasoningPoll {
         self.reap_discarded_reasoning();
         let key = Self::reasoning_key(&request);
@@ -83,7 +92,7 @@ impl Host {
             .map_err(|error| invalid(error.to_string()))?;
         if let Some(job) = self.reasoning_jobs.get_mut(&key) {
             if job.journal != journal {
-                job.collection_requested |= !job.discarded && job.worker.is_finished();
+                job.collection_requested |= !job.discarded;
                 return Ok(None);
             }
             if job.discarded {
@@ -98,17 +107,24 @@ impl Host {
             self.reasoning_status(&key)?,
             Some(InvocationStatus::Succeeded | InvocationStatus::Failed)
         );
-        if !recorded && self.reasoning_jobs.len() >= limit {
-            self.request_finished_reasoning(|_| true);
-            return Ok(None);
-        }
         let resources: HashSet<_> = std::iter::once(request.capability.adapter_id.clone())
             .chain(inputs.iter().map(|input| input.source.adapter_id.clone()))
             .collect();
+        let waiting = || {
+            let mut endpoints: Vec<_> = resources.iter().cloned().collect();
+            endpoints.sort_unstable();
+            ReasoningAdmission::Waiting(endpoints)
+        };
+        if !recorded && self.reasoning_jobs.len() >= limit {
+            self.request_reasoning_collection(|_| true);
+            *admission = waiting();
+            return Ok(None);
+        }
         for resource in resources.iter().filter(|_| !recorded) {
             match self.ensure_adapter_available(resource) {
                 Err(HostError::AdapterBusy(_)) => {
-                    self.request_finished_reasoning(|job| job.resources.contains(resource));
+                    self.request_reasoning_collection(|job| job.resources.contains(resource));
+                    *admission = waiting();
                     return Ok(None);
                 }
                 other => other?,
@@ -121,7 +137,8 @@ impl Host {
         };
         if !recorded && let Err(error) = self.ensure_resources_available(&claims) {
             if let HostError::ResourceBusy { resource, .. } = &error {
-                self.request_finished_reasoning(|job| job.claims.contains_key(resource));
+                self.request_reasoning_collection(|job| job.claims.contains_key(resource));
+                *admission = waiting();
             }
             return Err(error.into());
         }
@@ -185,6 +202,7 @@ impl Host {
             });
         match worker {
             Ok(worker) => {
+                *admission = ReasoningAdmission::Started;
                 self.reasoning_jobs.insert(
                     key,
                     PendingReasoning {
@@ -279,12 +297,22 @@ impl Host {
     // A selected task really needed this slot, adapter or pool. Ask the owner
     // to settle finished calls before its next dispatch round. Pending calls
     // keep their original reservation and deadline.
-    fn request_finished_reasoning(&mut self, holds_resource: impl Fn(&PendingReasoning) -> bool) {
+    fn request_reasoning_collection(&mut self, holds_resource: impl Fn(&PendingReasoning) -> bool) {
         for job in self.reasoning_jobs.values_mut() {
-            if !job.discarded && job.worker.is_finished() && holds_resource(job) {
+            if !job.discarded && holds_resource(job) {
                 job.collection_requested = true;
             }
         }
+    }
+
+    pub(crate) fn can_retry_reasoning(&self, resources: &[AdapterId], limit: usize) -> bool {
+        self.reasoning_jobs.len() < limit
+            && resources
+                .iter()
+                .all(|id| self.ensure_adapter_available(id).is_ok())
+            && self
+                .reasoning_claims(&resources.iter().cloned().collect())
+                .is_ok_and(|claims| self.ensure_resources_available(&claims).is_ok())
     }
 
     pub(crate) fn collect_owned_reasoning(

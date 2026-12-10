@@ -123,6 +123,43 @@ fn continuing_arrivals_cannot_starve_previously_selected_running_jobs() {
 }
 
 #[test]
+fn retrying_a_new_arrival_preserves_the_next_regular_class_and_its_frozen_cohort() {
+    let journal = Journal {
+        connection: setup(),
+        path: ":memory:".into(),
+        operator: arcs::adapters::AdapterRegistry::new(),
+        ids: arcs::core::SequenceIdGenerator::new("dispatch-test"),
+        // The isolated in-memory connection needs no external lock.
+        _lock: std::fs::File::open(std::env::current_exe().unwrap()).unwrap(),
+    };
+    add(&journal.connection, 1, 3, "pending");
+    add(&journal.connection, 2, 3, "pending");
+    add(&journal.connection, 3, 2, "pending");
+    journal.begin_dispatch_tick().unwrap();
+    assert_eq!(journal.next().unwrap().unwrap().0, 1);
+    let before = journal.dispatch_report().unwrap();
+    assert_eq!(before.classes[3].round_end, 2);
+
+    // This later arrival is outside the frozen high-priority cohort.
+    add(&journal.connection, 4, 3, "running");
+    assert_eq!(journal.retry_reasoning(4).unwrap().unwrap().0, 4);
+    assert!(journal.retry_reasoning(4).unwrap().is_none());
+    let after = journal.dispatch_report().unwrap();
+    assert_eq!(after.next_slot, before.next_slot);
+    let high = &after.classes[3];
+    assert_eq!(high.round_end, 2);
+    assert_eq!(high.last_sequence, 4);
+    assert_eq!(high.selections, before.classes[3].selections + 1);
+
+    assert_eq!(journal.next().unwrap().unwrap().0, 3); // Next regular class.
+    assert_eq!(journal.next().unwrap().unwrap().0, 2); // Remaining member of the old cohort.
+    assert!(journal.retry_reasoning(2).unwrap().is_none());
+    assert!(journal.next().unwrap().is_none());
+    let high = &journal.dispatch_report().unwrap().classes[3];
+    assert_eq!((high.last_sequence, high.selections), (2, 3));
+}
+
+#[test]
 fn a_failed_cursor_commit_rolls_back_the_whole_turn() {
     let connection = setup();
     add(&connection, 1, 3, "pending");

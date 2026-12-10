@@ -31,10 +31,14 @@ jobs:
         run: python3 apps/adapter-host/benchmarks/parallel_solver_scaling.py --bin-dir target/release --lanes 2 --repeats 1 --status-under-load > status-under-load.jsonl
       - name: Verify progress and results under mixed queue load
         run: python3 apps/adapter-host/benchmarks/mixed_queue.py --bin-dir target/release --policy compare > mixed-queue.jsonl
+      - name: Verify physical solver admissions under repeated contention
+        run: python3 apps/adapter-host/benchmarks/physical_admissions.py --bin-dir target/release > physical-admissions.jsonl
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ !cancelled() }}
         with:
           name: runtime-benchmark-results
           path: |
             status-under-load.jsonl
             mixed-queue.jsonl
+            physical-admissions.jsonl
           if-no-files-found: error

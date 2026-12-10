@@ -44,7 +44,9 @@ use serde::Serialize;
 use serde_json::{Value, json};
 
 pub(crate) use ingress::IngressSelection;
-pub(crate) use reason::{PendingReasoningRequest, ReasoningPoll, ReasoningPollError};
+pub(crate) use reason::{
+    PendingReasoningRequest, ReasoningAdmission, ReasoningPoll, ReasoningPollError,
+};
 
 use crate::HostError;
 use crate::config::{

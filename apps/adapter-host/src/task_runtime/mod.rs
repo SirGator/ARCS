@@ -148,6 +148,7 @@ pub struct TaskRuntime {
     identity: Value,
     core_database: std::path::PathBuf,
     journal: Journal,
+    reasoning_waiters: reasoning::ReasoningWaiters,
     liveness: liveness::LivenessReporter,
     process_routes: HashMap<String, (usize, usize)>,
     control_cursor: u64,
@@ -212,6 +213,7 @@ impl TaskRuntime {
             identity,
             core_database: host.database_path().into(),
             journal,
+            reasoning_waiters: Default::default(),
             liveness,
             process_routes,
             control_cursor: 0,
@@ -306,7 +308,8 @@ impl TaskRuntime {
         self.advance_dependencies(host, has_deadlines, &mut report)?;
         self.journal.begin_dispatch_tick()?;
         for _ in 0..self.config.max_jobs_per_tick {
-            let Some((sequence, route_id, input_version_id, priority)) = self.journal.next()?
+            let Some((sequence, route_id, input_version_id, priority)) =
+                self.next_dispatch(host)?
             else {
                 break;
             };
