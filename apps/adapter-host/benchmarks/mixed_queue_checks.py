@@ -4,6 +4,7 @@ from contextlib import contextmanager, closing
 import json
 from pathlib import Path
 import sqlite3
+import time
 
 from parallel_solver_scaling import totient
 
@@ -18,13 +19,38 @@ def require(condition, detail):
         raise RuntimeError(f"mixed-queue evidence: {detail}")
 
 
+def live_read(deadline, probe, *args):
+    """Retry a whole read-only observation after transient SQLite contention."""
+    delay = .002
+    if time.monotonic() >= deadline:
+        raise TimeoutError("deadline expired before live SQLite observation")
+    while True:
+        try:
+            result = probe(*args)
+        except sqlite3.OperationalError as error:
+            code = getattr(error, "sqlite_errorcode", None)
+            # Extended result codes retain the primary code in the low eight bits.
+            if code is None or (code & 0xff) not in (sqlite3.SQLITE_BUSY, sqlite3.SQLITE_LOCKED):
+                raise
+            left = deadline - time.monotonic()
+            if left > 0:
+                time.sleep(min(delay, left))
+            if time.monotonic() >= deadline:
+                raise TimeoutError("live SQLite observation stayed locked until its deadline") from error
+            delay = min(delay * 2, .025)
+        else:
+            if time.monotonic() >= deadline:
+                raise TimeoutError("deadline expired during live SQLite observation")
+            return result
+
+
 @contextmanager
-def databases(directory, sources=False):
+def databases(directory, sources=False, *, timeout=5.0):
     """Read the real runtime journal and the immutable input versions that identified its jobs."""
     def uri(filename):
         return (Path(directory) / filename).resolve().as_uri() + "?mode=ro"
 
-    with closing(sqlite3.connect(uri("runtime.sqlite"), uri=True)) as db:
+    with closing(sqlite3.connect(uri("runtime.sqlite"), uri=True, timeout=timeout)) as db:
         db.execute("ATTACH DATABASE ? AS core", (uri("core.sqlite"),))
         if sources:
             for kind in PRIORITY:
@@ -57,7 +83,7 @@ def jobs(db):
 
 def queue_snapshot(directory):
     """Read only membership and state during timing; verify full receipts after the run."""
-    with databases(directory) as db:
+    with databases(directory, timeout=0) as db:
         states = {}
         for key, state in db.execute("""
             SELECT json_extract(a.artifact_json, '$.payload.job_id'),j.state
@@ -93,7 +119,7 @@ def capacity_evidence(directory, expected_so_far, capacity):
     runtime = json.loads((directory / "runtime.json").read_text())
     require(runtime["max_pending_jobs"] == capacity and runtime["max_concurrent_reasoning"] == 1,
             "supplied capacity or single solver limit differs from runtime configuration")
-    with databases(directory, sources=True) as db:
+    with databases(directory, sources=True, timeout=0) as db:
         admitted = jobs(db)
         states = Counter(row["state"] for row, _ in admitted.values())
         occupied = sum(states[state] for state in ACTIVE)

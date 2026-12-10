@@ -17,7 +17,7 @@ import time
 sys.dont_write_bytecode = True
 from context_scaling import ROOT, read
 from mixed_queue import Observer, remaining, running_host, wait_for_first_call
-from mixed_queue_checks import databases, jobs, verify_results
+from mixed_queue_checks import databases, jobs, live_read, verify_results
 from mixed_queue_fixture import MAX_WORK, enqueue, prepare
 
 MAX_HIGH_BYPASSES = 8
@@ -47,7 +47,7 @@ def gated_census(directory, process, deadline, expected, cohort):
     peer = directory / "peer"
 
     def settled():
-        with databases(directory) as db:
+        with databases(directory, timeout=0) as db:
             tasks = jobs(db)
             bound = {row["sequence"]: row["request_id"] for row in db.execute(
                 "SELECT sequence,request_id FROM runtime_reasoning_requests WHERE abandoned=0")}
@@ -83,7 +83,7 @@ def gated_census(directory, process, deadline, expected, cohort):
         remaining(deadline)
         if process.poll() is not None:
             raise RuntimeError(f"host exited before the admission census ({process.returncode})")
-        evidence = settled()
+        evidence = live_read(deadline, settled)
         if evidence:
             break
         time.sleep(.005)
@@ -95,15 +95,20 @@ def gated_census(directory, process, deadline, expected, cohort):
     return evidence
 
 
+def read_class_clock(db):
+    with closing(db.execute("""SELECT l.selections,l.cursor,h.selections FROM runtime_dispatch_classes l,
+                               runtime_dispatch_classes h WHERE l.priority=0 AND h.priority=3""")) as cursor:
+        return cursor.fetchone()
+
+
 def release_calls(directory, process, deadline, census, count, expected, released):
     """Release each real call just after a bound background competitor's ordinary turn finished."""
     peer = directory / "peer"
     gates = []
     uri = (directory / "runtime.sqlite").as_uri() + "?mode=ro"
-    with closing(sqlite3.connect(uri, uri=True)) as db:
+    with closing(sqlite3.connect(uri, uri=True, timeout=0)) as db:
         def clock():
-            return db.execute("""SELECT l.selections,l.cursor,h.selections FROM runtime_dispatch_classes l,
-                                 runtime_dispatch_classes h WHERE l.priority=0 AND h.priority=3""").fetchone()
+            return live_read(deadline, read_class_clock, db)
 
         while len(released) < count:
             wait_until(process, deadline, lambda: any(int(p.name.split(".")[0]) not in released

@@ -19,7 +19,7 @@ import time
 
 sys.dont_write_bytecode = True
 from context_scaling import ROOT
-from mixed_queue_checks import capacity_evidence, contention_evidence, queue_snapshot, verify_restart, verify_results
+from mixed_queue_checks import capacity_evidence, contention_evidence, live_read, queue_snapshot, verify_restart, verify_results
 from mixed_queue_fixture import MAX_WORK, enqueue, prepare
 
 CLASSES = ("background", "interactive")
@@ -97,7 +97,8 @@ class Observer:
             if self.host.poll() is not None:
                 raise RuntimeError(f"ARCS host exited with {self.host.returncode}")
             read_started_ns = time.monotonic_ns()
-            states = queue_snapshot(self.directory)
+            # Bracket the complete observation, including any retried snapshot.
+            states = live_read(self.deadline, queue_snapshot, self.directory)
             at = time.monotonic_ns()
             unexpected = {job: state for job, state in states.items()
                           if state not in ("pending", "running", "ready_for_review")}
@@ -170,7 +171,7 @@ def trial(directory, options, repeat, policy):
         try:
             wait_for_first_call(directory, host, deadline)
             observer.wait(lambda states, active: active == cap)
-            saturation = capacity_evidence(directory, expected_jobs(offered), cap)
+            saturation = live_read(deadline, capacity_evidence, directory, expected_jobs(offered), cap)
             gate_open_ns = time.monotonic_ns()
             gate.touch()
             for wave in range(1, options.waves + 1):
