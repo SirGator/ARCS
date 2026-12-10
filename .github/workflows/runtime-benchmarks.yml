@@ -1,0 +1,31 @@
+name: Runtime benchmarks
+
+on:
+  push:
+    branches: [master]
+    paths: &inputs
+      - 'apps/adapter-host/**'
+      - 'adapters/**'
+      - 'crates/**'
+      - 'Cargo.toml'
+      - 'Cargo.lock'
+      - '.github/workflows/runtime-benchmarks.yml'
+  pull_request:
+    paths: *inputs
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  benchmark:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Build host and adapters
+        run: cargo build --locked --release --bins -p arcs-host -p arcs-json-input -p arcs-example-reasoner
+      - name: Verify authorized status during parallel CPU work
+        run: python3 apps/adapter-host/benchmarks/parallel_solver_scaling.py --bin-dir target/release --lanes 2 --repeats 1 --status-under-load
